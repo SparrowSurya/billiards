@@ -19,9 +19,24 @@ int main(void) {
     Game game;
     
     while (!WindowShouldClose()) {
-        // Toggle fullscreen using F5 key
+        // Toggle fullscreen using F5 key with aspect ratio preservation
         if (IsKeyPressed(KEY_F5)) {
-            ToggleFullscreen();
+            if (IsWindowFullscreen()) {
+                ToggleFullscreen();
+                SetWindowSize(virtualWidth, virtualHeight);
+                // Center the window on the monitor
+                int monitor = GetCurrentMonitor();
+                SetWindowPosition(
+                    (GetMonitorWidth(monitor) - virtualWidth) / 2,
+                    (GetMonitorHeight(monitor) - virtualHeight) / 2
+                );
+            } else {
+                int monitor = GetCurrentMonitor();
+                int monitorWidth = GetMonitorWidth(monitor);
+                int monitorHeight = GetMonitorHeight(monitor);
+                SetWindowSize(monitorWidth, monitorHeight);
+                ToggleFullscreen();
+            }
         }
         
         float dt = GetFrameTime();
