@@ -1,4 +1,5 @@
 #include "cue.hpp"
+#include "app.h"
 #include <raymath.h>
 #include <algorithm>
 #include <cmath>
@@ -20,7 +21,7 @@ void CueStick::Update(Vector2 cueBallPos, float ballRadius, bool isCueBallMoving
         return;
     }
 
-    Vector2 mousePos = GetMousePosition();
+    Vector2 mousePos = GetScaledMousePosition();
 
     if (!isAiming) {
         isVisible = false;
@@ -34,11 +35,11 @@ void CueStick::Update(Vector2 cueBallPos, float ballRadius, bool isCueBallMoving
         Vector2 dragVec = Vector2Subtract(mousePos, startDragPos);
         float dragDist = Vector2Length(dragVec);
         
-        if (dragDist > 8.0f) {
+        if (dragDist > 15.0f) {
             isVisible = true;
             // Slingshot aiming: direction is opposite to the drag direction
             angle = atan2f(-dragVec.y, -dragVec.x);
-            pullDistance = std::min(dragDist * 0.6f, maxPullDistance);
+            pullDistance = std::min((dragDist - 15.0f) * 0.6f, maxPullDistance);
         } else {
             // Keep stick invisible if drag distance is below small jitter threshold
             isVisible = false;
@@ -54,7 +55,7 @@ float CueStick::GetForce() const {
 }
 
 bool CueStick::ShouldFire() const {
-    return isAiming && IsMouseButtonReleased(MOUSE_LEFT_BUTTON);
+    return isAiming && isVisible && IsMouseButtonReleased(MOUSE_LEFT_BUTTON);
 }
 
 void CueStick::Draw(Vector2 cueBallPos, float ballRadius) const {

@@ -1,4 +1,5 @@
 #include "game.hpp"
+#include "app.h"
 #include "physics.hpp"
 #include <raymath.h>
 #include <cstdlib>
@@ -124,10 +125,14 @@ void Game::Load3DAssets() {
     // 1. Load a unit sphere mesh (radius 1.0f). We scale it during drawing to match the actual ball radius.
     ballModel = LoadModelFromMesh(GenMeshSphere(1.0f, 32, 32));
     
+    // Load system TTF font for high-quality ball numbers
+    Font ballFont = LoadFontEx("/usr/share/fonts/liberation/LiberationSans-Bold.ttf", 64, NULL, 0);
+    bool useDefaultFallback = (ballFont.texture.id == 0);
+    
     // 2. Generate procedurally textured images for all 16 balls and load them as Texture2D maps
     for (int i = 0; i < 16; ++i) {
-        int w = 256;
-        int h = 128;
+        int w = 512;
+        int h = 256;
         
         Color baseCol;
         if (i == 0) baseCol = Color{ 252, 250, 242, 255 }; // Cream Cue ball
@@ -164,35 +169,68 @@ void Game::Load3DAssets() {
                 case 7: stripeCol = Color{ 120, 35, 35, 255 }; break;   // Maroon/Brown
                 default: stripeCol = WHITE; break;
             }
-            ImageDrawRectangle(&img, 0, 32, w, 64, stripeCol);
+            ImageDrawRectangle(&img, 0, 64, w, 128, stripeCol);
         }
         
         // Draw number plates (white circles) and the number text
         if (i != 0) { // Cue ball does not have number plates
             // Draw dual white circles centered in both hemispheres
-            ImageDrawCircle(&img, w * 0.25f, h * 0.5f, 21, WHITE);
-            ImageDrawCircle(&img, w * 0.75f, h * 0.5f, 21, WHITE);
+            ImageDrawCircle(&img, w * 0.25f, h * 0.5f, 42, WHITE);
+            ImageDrawCircle(&img, w * 0.75f, h * 0.5f, 42, WHITE);
             
             char numStr[4];
             sprintf(numStr, "%d", i);
             
-            int fontS = 22;
-            int textW = MeasureText(numStr, fontS);
-            
-            // Draw number text inside circles
-            ImageDrawText(&img, numStr, (w * 0.25f) - textW / 2.0f, (h * 0.5f) - fontS / 2.0f, fontS, Color{ 15, 15, 15, 255 });
-            ImageDrawText(&img, numStr, (w * 0.75f) - textW / 2.0f, (h * 0.5f) - fontS / 2.0f, fontS, Color{ 15, 15, 15, 255 });
+            if (useDefaultFallback) {
+                int fontS = 44;
+                int textW = MeasureText(numStr, fontS);
+                ImageDrawText(&img, numStr, (w * 0.25f) - textW / 2.0f, (h * 0.5f) - fontS / 2.0f, fontS, Color{ 15, 15, 15, 255 });
+                ImageDrawText(&img, numStr, (w * 0.75f) - textW / 2.0f, (h * 0.5f) - fontS / 2.0f, fontS, Color{ 15, 15, 15, 255 });
+            } else {
+                float fontSize = 44.0f;
+                Vector2 textDim = MeasureTextEx(ballFont, numStr, fontSize, 0.0f);
+                Vector2 textPos1 = { (w * 0.25f) - textDim.x / 2.0f, (h * 0.5f) - textDim.y / 2.0f };
+                Vector2 textPos2 = { (w * 0.75f) - textDim.x / 2.0f, (h * 0.5f) - textDim.y / 2.0f };
+                ImageDrawTextEx(&img, ballFont, numStr, textPos1, fontSize, 0.0f, Color{ 15, 15, 15, 255 });
+                ImageDrawTextEx(&img, ballFont, numStr, textPos2, fontSize, 0.0f, Color{ 15, 15, 15, 255 });
+            }
         }
         
         ballTextures[i] = LoadTextureFromImage(img);
+        GenTextureMipmaps(&ballTextures[i]);
+        SetTextureFilter(ballTextures[i], TEXTURE_FILTER_BILINEAR);
         UnloadImage(img);
     }
+    
+    if (!useDefaultFallback) {
+        UnloadFont(ballFont);
+    }
+    
+    // 3. Generate soft radial shadow texture
+    Image shadowImg = GenImageColor(64, 64, BLANK);
+    for (int y = 0; y < 64; ++y) {
+        for (int x = 0; x < 64; ++x) {
+            float dx = x - 31.5f;
+            float dy = y - 31.5f;
+            float dist = sqrtf(dx*dx + dy*dy);
+            float t = dist / 32.0f;
+            if (t < 1.0f) {
+                float alpha = (1.0f - t) * (1.0f - t); // Quadratic falloff for soft shadow edges
+                Color col = Color{ 0, 0, 0, (unsigned char)(alpha * 160) };
+                ImageDrawPixel(&shadowImg, x, y, col);
+            }
+        }
+    }
+    shadowTex = LoadTextureFromImage(shadowImg);
+    UnloadImage(shadowImg);
+    
     modelsLoaded = true;
 }
 
 void Game::Unload3DAssets() {
     if (modelsLoaded) {
         UnloadModel(ballModel);
+        UnloadTexture(shadowTex);
         for (int i = 0; i < 16; ++i) {
             UnloadTexture(ballTextures[i]);
         }
@@ -481,7 +519,7 @@ void Game::Update(float dt) {
     }
     
     // Check Header Button clicks
-    Vector2 mouse = GetMousePosition();
+    Vector2 mouse = GetScaledMousePosition();
     Rectangle toggleBtn = { 800, 28, 120, 40 };
     Rectangle restartBtn = { 940, 28, 110, 40 };
     
@@ -582,8 +620,9 @@ void Game::Draw() const {
         float currentRadius = balls[i].radius * balls[i].pocketingScale;
         Vector3 pos3D = Vector3{ balls[i].position.x, currentRadius, balls[i].position.y };
         
-        // Draw Shadow flat on felt (Y = 0.05f to sit just above felt plane)
-        DrawCircle3D(Vector3{ balls[i].position.x, 0.05f, balls[i].position.y }, currentRadius * 1.05f, Vector3{ 1.0f, 0.0f, 0.0f }, 90.0f, Color{ 0, 0, 0, 110 });
+        // Draw soft shadow flat on felt (Y = 0.05f, billboard size slightly larger than ball diameter)
+        Vector3 shadowPos = { balls[i].position.x, 0.05f, balls[i].position.y };
+        DrawBillboard(camera, shadowTex, shadowPos, currentRadius * 2.3f, WHITE);
         
         // Bind the pregenerated ball texture to the sphere material
         ballModel.materials[0].maps[MATERIAL_MAP_ALBEDO].texture = ballTextures[balls[i].number];
@@ -695,9 +734,9 @@ void Game::Draw() const {
         
         // Draw 3D Cue Stick (specular tapered cylinder)
         Vector3 aimDir3D = { aimDir.x, 0.0f, aimDir.y };
-        float startOffset = ballRadius + cue.pullDistance + 8.0f;
-        float shaftLength = 160.0f;
-        float buttLength = 70.0f;
+        float startOffset = ballRadius + cue.pullDistance * 1.6f + 20.0f;
+        float shaftLength = 210.0f;
+        float buttLength = 90.0f;
         
         Vector3 pTip = Vector3Subtract(cue3D, Vector3Scale(aimDir3D, startOffset));
         Vector3 pMid = Vector3Subtract(pTip, Vector3Scale(aimDir3D, shaftLength));
@@ -735,8 +774,9 @@ void Game::Draw() const {
             }
         }
         
-        // Draw shadow
-        DrawCircle3D(Vector3{ balls[0].position.x, 0.05f, balls[0].position.y }, r * 1.05f, Vector3{ 1.0f, 0.0f, 0.0f }, 90.0f, Color{ 0, 0, 0, 80 });
+        // Draw soft shadow
+        Vector3 shadowPos = { balls[0].position.x, 0.05f, balls[0].position.y };
+        DrawBillboard(camera, shadowTex, shadowPos, r * 2.4f, WHITE);
         
         // Draw placement ball as a flat circle on the table felt (red warning for overlap, white/grey for valid)
         Color placeCol = overlap ? Color{ 220, 60, 60, 160 } : Color{ 245, 245, 245, 140 };
@@ -745,7 +785,7 @@ void Game::Draw() const {
     
     EndMode3D();
     
-    // 3. Draw 2D Billboard Ball Specular Gloss Highlights & Numbers
+    // 3. Draw Volumetric Shading & Gloss Specular Highlight Overlays
     for (size_t i = 0; i < balls.size(); ++i) {
         const auto& ball = balls[i];
         if (ball.isPocketed) continue;
@@ -761,29 +801,14 @@ void Game::Draw() const {
         float screenRadius = Vector2Distance(centerScreen, edgeScreen);
         
         if (screenRadius > 2.0f && centerScreen.x >= 0 && centerScreen.x <= 1080 && centerScreen.y >= 0 && centerScreen.y <= 720) {
+            // A. Soft spherical shading vignette (simulates 3D Lambertian diffuse lighting)
+            // Fades from transparent in the center to dark grey/black at the edges
+            DrawCircleGradient((int)centerScreen.x, (int)centerScreen.y, screenRadius * 1.02f, Color{ 0, 0, 0, 0 }, Color{ 0, 0, 0, 150 });
             
-            // Only draw numbers/plates for object balls (number != 0)
-            if (ball.number != 0) {
-                // Draw white background circle overlaying the sphere center
-                DrawCircleV(centerScreen, screenRadius * 0.42f * ball.pocketingScale, Color{ 253, 253, 250, 255 });
-                
-                char numStr[4];
-                sprintf(numStr, "%d", ball.number);
-                
-                float fontSize = screenRadius * 0.85f * ball.pocketingScale;
-                if (ball.number >= 10) fontSize = screenRadius * 0.70f * ball.pocketingScale;
-                
-                int textWidth = MeasureText(numStr, fontSize);
-                DrawText(numStr, centerScreen.x - textWidth / 2.0f, centerScreen.y - fontSize / 2.0f, fontSize, Color{ 15, 15, 15, 255 });
-            }
-            
-            // Draw specular highlight circle overlay offset top-left on the ball
-            Vector2 highlightPos = Vector2{ centerScreen.x - screenRadius * 0.28f, centerScreen.y - screenRadius * 0.28f };
-            DrawCircleV(highlightPos, screenRadius * 0.22f * ball.pocketingScale, Color{ 255, 255, 255, 130 });
-            
-            // Draw a subtle dark shadow overlay offset bottom-right for 3D volume gradient
-            Vector2 shadingPos = Vector2{ centerScreen.x + screenRadius * 0.2f, centerScreen.y + screenRadius * 0.2f };
-            DrawCircleV(shadingPos, screenRadius * 0.6f * ball.pocketingScale, Color{ 0, 0, 0, 25 });
+            // B. High-gloss specular highlight spot (simulates smooth overhead lighting reflection)
+            // Offset top-left, fades from bright white at the center to transparent
+            Vector2 highlightPos = { centerScreen.x - screenRadius * 0.32f, centerScreen.y - screenRadius * 0.32f };
+            DrawCircleGradient((int)highlightPos.x, (int)highlightPos.y, screenRadius * 0.45f, Color{ 255, 255, 255, 200 }, Color{ 255, 255, 255, 0 });
         }
     }
     DrawRectangle(0, 0, 1080, 100, Color{ 14, 22, 34, 230 });
@@ -843,7 +868,7 @@ void Game::Draw() const {
     DrawText(sunkStr, statsX3, 36, 26, Color{ 110, 210, 130, 255 });
     
     // Draw Buttons
-    Vector2 mouse = GetMousePosition();
+    Vector2 mouse = GetScaledMousePosition();
     Rectangle toggleBtn = { 800, 28, 120, 40 };
     Rectangle restartBtn = { 940, 28, 110, 40 };
     

@@ -45,6 +45,7 @@ public:
     
     Camera3D camera;
     Texture2D ballTextures[16];
+    Texture2D shadowTex;
     Model ballModel;
     bool modelsLoaded;
     
