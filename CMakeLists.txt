@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(app C)
+project(app CXX)
 
-set(CMAKE_C_STANDARD 11)
-set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Disable raylib examples and extras
@@ -15,7 +15,12 @@ add_subdirectory(external/raylib)
 
 # Your executable
 add_executable(app
-    src/main.c
+    src/main.cpp
+    src/physics.cpp
+    src/ball.cpp
+    src/table.cpp
+    src/cue.cpp
+    src/game.cpp
 )
 
 target_include_directories(app PRIVATE
