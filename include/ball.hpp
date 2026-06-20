@@ -23,6 +23,8 @@ public:
     float pocketingScale;
     Vector2 targetPocket;
     bool isAnimatingPocket;
+    
+    Quaternion orientation;
 
     Ball(Vector2 pos, int num, float rad);
     void Update(float dt);

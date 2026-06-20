@@ -85,17 +85,20 @@ Game::Game()
       popupTimer(0.0f),
       audioInitialized(false),
       wasMoving(false),
-      cueBallHitSomething(false) {
+      cueBallHitSomething(false),
+      modelsLoaded(false) {
     
     Init();
 }
 
 Game::~Game() {
     CloseAudio();
+    Unload3DAssets();
 }
 
 void Game::Init() {
     InitAudio();
+    Load3DAssets();
     ResetGame();
 }
 
@@ -114,6 +117,86 @@ void Game::CloseAudio() {
         UnloadSound(pocketSound);
         CloseAudioDevice();
         audioInitialized = false;
+    }
+}
+
+void Game::Load3DAssets() {
+    // 1. Load a unit sphere mesh (radius 1.0f). We scale it during drawing to match the actual ball radius.
+    ballModel = LoadModelFromMesh(GenMeshSphere(1.0f, 32, 32));
+    
+    // 2. Generate procedurally textured images for all 16 balls and load them as Texture2D maps
+    for (int i = 0; i < 16; ++i) {
+        int w = 256;
+        int h = 128;
+        
+        Color baseCol;
+        if (i == 0) baseCol = Color{ 252, 250, 242, 255 }; // Cream Cue ball
+        else if (i == 8) baseCol = Color{ 15, 15, 15, 255 }; // Deep Black 8-ball
+        else {
+            // Striped balls start with white base, solid balls use the colored base
+            if (i > 8) baseCol = WHITE;
+            else {
+                switch (i) {
+                    case 1: baseCol = Color{ 235, 195, 30, 255 }; break;  // Yellow
+                    case 2: baseCol = Color{ 25, 75, 160, 255 }; break;   // Blue
+                    case 3: baseCol = Color{ 210, 35, 40, 255 }; break;   // Red
+                    case 4: baseCol = Color{ 95, 45, 140, 255 }; break;   // Purple
+                    case 5: baseCol = Color{ 235, 110, 30, 255 }; break;  // Orange
+                    case 6: baseCol = Color{ 20, 115, 60, 255 }; break;   // Green
+                    case 7: baseCol = Color{ 120, 35, 35, 255 }; break;   // Maroon/Brown
+                    default: baseCol = WHITE; break;
+                }
+            }
+        }
+        
+        Image img = GenImageColor(w, h, baseCol);
+        
+        // Draw horizontal colored stripe for striped balls (9 to 15)
+        if (i > 8) {
+            Color stripeCol;
+            switch (i - 8) {
+                case 1: stripeCol = Color{ 235, 195, 30, 255 }; break;  // Yellow
+                case 2: stripeCol = Color{ 25, 75, 160, 255 }; break;   // Blue
+                case 3: stripeCol = Color{ 210, 35, 40, 255 }; break;   // Red
+                case 4: stripeCol = Color{ 95, 45, 140, 255 }; break;   // Purple
+                case 5: stripeCol = Color{ 235, 110, 30, 255 }; break;  // Orange
+                case 6: stripeCol = Color{ 20, 115, 60, 255 }; break;   // Green
+                case 7: stripeCol = Color{ 120, 35, 35, 255 }; break;   // Maroon/Brown
+                default: stripeCol = WHITE; break;
+            }
+            ImageDrawRectangle(&img, 0, 32, w, 64, stripeCol);
+        }
+        
+        // Draw number plates (white circles) and the number text
+        if (i != 0) { // Cue ball does not have number plates
+            // Draw dual white circles centered in both hemispheres
+            ImageDrawCircle(&img, w * 0.25f, h * 0.5f, 21, WHITE);
+            ImageDrawCircle(&img, w * 0.75f, h * 0.5f, 21, WHITE);
+            
+            char numStr[4];
+            sprintf(numStr, "%d", i);
+            
+            int fontS = 22;
+            int textW = MeasureText(numStr, fontS);
+            
+            // Draw number text inside circles
+            ImageDrawText(&img, numStr, (w * 0.25f) - textW / 2.0f, (h * 0.5f) - fontS / 2.0f, fontS, Color{ 15, 15, 15, 255 });
+            ImageDrawText(&img, numStr, (w * 0.75f) - textW / 2.0f, (h * 0.5f) - fontS / 2.0f, fontS, Color{ 15, 15, 15, 255 });
+        }
+        
+        ballTextures[i] = LoadTextureFromImage(img);
+        UnloadImage(img);
+    }
+    modelsLoaded = true;
+}
+
+void Game::Unload3DAssets() {
+    if (modelsLoaded) {
+        UnloadModel(ballModel);
+        for (int i = 0; i < 16; ++i) {
+            UnloadTexture(ballTextures[i]);
+        }
+        modelsLoaded = false;
     }
 }
 
@@ -162,6 +245,13 @@ void Game::ResetGame() {
     cueBallHitSomething = false;
     popupMessage = "Championship Pool Started";
     popupTimer = 2.0f;
+    
+    // Pixel-perfect fixed overhead 3D Orthographic camera
+    camera.position = Vector3{ 540.0f, 150.0f, 360.0f };
+    camera.target = Vector3{ 540.0f, 0.0f, 360.0f };
+    camera.up = Vector3{ 0.0f, 0.0f, -1.0f }; // pointing Z-negative (up on screen)
+    camera.fovy = 720.0f; // Screen height in pixels
+    camera.projection = CAMERA_ORTHOGRAPHIC;
     
     SetupRack();
     cue.Reset();
@@ -477,55 +567,226 @@ void Game::Update(float dt) {
 }
 
 void Game::Draw() const {
-    // slate dark background
-    ClearBackground(Color{ 12, 17, 24, 255 });
-    
-    // Draw table felt, rails, pockets
+    // 1. Draw 2D felt, cushions, and rails
+    ClearBackground(Color{ 10, 15, 22, 255 });
     table.Draw();
     
-    // Draw all balls (skip index 0 if placing, handled separately)
+    // 2. Draw 3D World (Balls & Cue Stick) using fixed Orthographic Camera
+    BeginMode3D(camera);
+    
+    // Draw Balls in 3D (shadows + textured rolling spheres)
     for (size_t i = 0; i < balls.size(); ++i) {
+        if (balls[i].isPocketed) continue;
         if (i == 0 && state == STATE_FOUL_PLACEMENT) continue;
-        balls[i].Draw();
+        
+        float currentRadius = balls[i].radius * balls[i].pocketingScale;
+        Vector3 pos3D = Vector3{ balls[i].position.x, currentRadius, balls[i].position.y };
+        
+        // Draw Shadow flat on felt (Y = 0.05f to sit just above felt plane)
+        DrawCircle3D(Vector3{ balls[i].position.x, 0.05f, balls[i].position.y }, currentRadius * 1.05f, Vector3{ 1.0f, 0.0f, 0.0f }, 90.0f, Color{ 0, 0, 0, 110 });
+        
+        // Bind the pregenerated ball texture to the sphere material
+        ballModel.materials[0].maps[MATERIAL_MAP_ALBEDO].texture = ballTextures[balls[i].number];
+        
+        Vector3 rotAxis;
+        float rotAngle;
+        QuaternionToAxisAngle(balls[i].orientation, &rotAxis, &rotAngle);
+        
+        // Render textured sphere scaled by its physics radius
+        DrawModelEx(ballModel, pos3D, rotAxis, rotAngle * RAD2DEG, Vector3{ currentRadius, currentRadius, currentRadius }, WHITE);
     }
     
-    // If placing cue ball, draw it with validity highlighting
+    // Draw 3D guidelines and 3D Cue Stick
+    if (state == STATE_PLAYING && cue.isVisible && !wasMoving) {
+        Vector2 cueBallPos = balls[0].position;
+        float ballRadius = balls[0].radius;
+        Vector2 aimDir = Vector2{ cosf(cue.angle), sinf(cue.angle) };
+        
+        float minX = table.left + ballRadius;
+        float maxX = table.right - ballRadius;
+        float minY = table.top + ballRadius;
+        float maxY = table.bottom - ballRadius;
+        
+        float tCushion = 10000.0f;
+        
+        if (aimDir.x > 0.0f) tCushion = std::min(tCushion, (maxX - cueBallPos.x) / aimDir.x);
+        else if (aimDir.x < 0.0f) tCushion = std::min(tCushion, (minX - cueBallPos.x) / aimDir.x);
+        
+        if (aimDir.y > 0.0f) tCushion = std::min(tCushion, (maxY - cueBallPos.y) / aimDir.y);
+        else if (aimDir.y < 0.0f) tCushion = std::min(tCushion, (minY - cueBallPos.y) / aimDir.y);
+        
+        int closestBallIdx = -1;
+        float closestBallT = tCushion;
+        float targetDist = ballRadius * 2.0f;
+        
+        for (size_t i = 0; i < balls.size(); ++i) {
+            const auto& ball = balls[i];
+            if (ball.number == 0 || ball.isPocketed) continue;
+            
+            Vector2 f = Vector2Subtract(cueBallPos, ball.position);
+            float b = 2.0f * Vector2DotProduct(f, aimDir);
+            float c = Vector2LengthSqr(f) - targetDist * targetDist;
+            float discriminant = b * b - 4.0f * c;
+            
+            if (discriminant >= 0.0f) {
+                float t = (-b - sqrtf(discriminant)) / 2.0f;
+                if (t > 0.0f && t < closestBallT) {
+                    closestBallT = t;
+                    closestBallIdx = (int)i;
+                }
+            }
+        }
+        
+        Vector3 cue3D = { cueBallPos.x, ballRadius, cueBallPos.y };
+        Vector3 ghost3D = { cueBallPos.x + aimDir.x * closestBallT, ballRadius, cueBallPos.y + aimDir.y * closestBallT };
+        
+        // Draw dotted 3D line
+        Vector3 delta = Vector3Subtract(ghost3D, cue3D);
+        float dist = Vector3Length(delta);
+        Vector3 dir = Vector3Scale(delta, 1.0f / dist);
+        
+        float step = 8.0f;
+        for (float s = 10.0f; s < dist; s += step * 2.0f) {
+            float len = std::min(step, dist - s);
+            Vector3 p1 = Vector3Add(cue3D, Vector3Scale(dir, s));
+            Vector3 p2 = Vector3Add(cue3D, Vector3Scale(dir, s + len));
+            p1.y = 0.5f; // Lift slightly above felt surface to prevent z-fighting
+            p2.y = 0.5f;
+            DrawLine3D(p1, p2, Color{ 255, 255, 255, 140 });
+        }
+        
+        if (closestBallIdx != -1) {
+            // Draw ghost sphere outline
+            DrawSphereWires(ghost3D, ballRadius, 8, 8, Color{ 255, 255, 255, 120 });
+            DrawSphere(ghost3D, ballRadius, Color{ 255, 255, 255, 25 });
+            
+            const auto& targetBall = balls[closestBallIdx];
+            Vector3 target3D = { targetBall.position.x, ballRadius, targetBall.position.y };
+            
+            // Target exit vector
+            Vector3 normal = Vector3Normalize(Vector3Subtract(target3D, ghost3D));
+            Vector3 targetExitEnd = Vector3Add(target3D, Vector3Scale(normal, 35.0f));
+            target3D.y = 0.5f;
+            targetExitEnd.y = 0.5f;
+            DrawLine3D(target3D, targetExitEnd, Color{ 235, 195, 30, 180 });
+            
+            // Cue exit vector
+            Vector3 aimDir3D = { aimDir.x, 0.0f, aimDir.y };
+            float dot = Vector3DotProduct(aimDir3D, normal);
+            Vector3 cueExitDir = Vector3Subtract(aimDir3D, Vector3Scale(normal, dot));
+            if (Vector3LengthSqr(cueExitDir) > 0.0f) {
+                cueExitDir = Vector3Normalize(cueExitDir);
+                Vector3 cueExitEnd = Vector3Add(ghost3D, Vector3Scale(cueExitDir, 35.0f));
+                ghost3D.y = 0.5f;
+                cueExitEnd.y = 0.5f;
+                DrawLine3D(ghost3D, cueExitEnd, Color{ 255, 255, 255, 180 });
+            }
+        } else {
+            // Reflection Z/X line
+            Vector2 reflectDir = aimDir;
+            if (std::abs(ghost3D.x - minX) < 1.0f || std::abs(ghost3D.x - maxX) < 1.0f) reflectDir.x = -reflectDir.x;
+            if (std::abs(ghost3D.z - minY) < 1.0f || std::abs(ghost3D.z - maxY) < 1.0f) reflectDir.y = -reflectDir.y;
+            reflectDir = Vector2Normalize(reflectDir);
+            
+            Vector3 reflectEnd = Vector3Add(ghost3D, Vector3{ reflectDir.x * 35.0f, 0.0f, reflectDir.y * 35.0f });
+            ghost3D.y = 0.5f;
+            reflectEnd.y = 0.5f;
+            DrawLine3D(ghost3D, reflectEnd, Color{ 255, 255, 255, 140 });
+        }
+        
+        // Draw 3D Cue Stick (specular tapered cylinder)
+        Vector3 aimDir3D = { aimDir.x, 0.0f, aimDir.y };
+        float startOffset = ballRadius + cue.pullDistance + 8.0f;
+        float shaftLength = 160.0f;
+        float buttLength = 70.0f;
+        
+        Vector3 pTip = Vector3Subtract(cue3D, Vector3Scale(aimDir3D, startOffset));
+        Vector3 pMid = Vector3Subtract(pTip, Vector3Scale(aimDir3D, shaftLength));
+        Vector3 pButt = Vector3Subtract(pMid, Vector3Scale(aimDir3D, buttLength));
+        
+        // Draw floating shadow on the felt
+        Vector3 shadowOffset = { 3.5f, -pTip.y + 0.1f, 3.5f }; // flat on felt
+        DrawCylinderEx(Vector3Add(pMid, shadowOffset), Vector3Add(pTip, shadowOffset), 1.4f, 0.9f, 8, Color{ 0, 0, 0, 90 });
+        DrawCylinderEx(Vector3Add(pButt, shadowOffset), Vector3Add(pMid, shadowOffset), 2.2f, 1.4f, 8, Color{ 0, 0, 0, 90 });
+        
+        // Shaft (maple cream cylinder)
+        DrawCylinderEx(pMid, pTip, 1.4f, 0.9f, 8, Color{ 245, 235, 215, 255 });
+        // Butt (walnut dark wood cylinder)
+        DrawCylinderEx(pButt, pMid, 2.2f, 1.4f, 8, Color{ 55, 30, 15, 255 });
+        // Joint ring (brass accents)
+        DrawCylinderEx(Vector3Subtract(pMid, Vector3Scale(aimDir3D, -1.0f)), Vector3Add(pMid, Vector3Scale(aimDir3D, -1.0f)), 1.5f, 1.5f, 8, Color{ 195, 155, 55, 255 });
+        // White ferrule tip
+        Vector3 pFerruleEnd = Vector3Subtract(pTip, Vector3Scale(aimDir3D, -3.5f));
+        DrawCylinderEx(pTip, pFerruleEnd, 0.9f, 0.9f, 8, Color{ 240, 240, 240, 255 });
+        // Chalked tip
+        Vector3 pLeatherEnd = Vector3Subtract(pTip, Vector3Scale(aimDir3D, -6.0f));
+        DrawCylinderEx(pFerruleEnd, pLeatherEnd, 0.9f, 0.9f, 8, Color{ 90, 150, 210, 255 });
+    }
+    
+    // Draw cue ball in placement state
     if (state == STATE_FOUL_PLACEMENT) {
         float r = balls[0].radius;
-        Vector2 pos = balls[0].position;
+        Vector3 pos3D = Vector3{ balls[0].position.x, r, balls[0].position.y };
         
         // Check overlap
         bool overlap = false;
         for (size_t i = 1; i < balls.size(); ++i) {
-            if (!balls[i].isPocketed && Vector2Distance(pos, balls[i].position) < r * 2.0f) {
+            if (!balls[i].isPocketed && Vector2Distance(balls[0].position, balls[i].position) < r * 2.0f) {
                 overlap = true;
                 break;
             }
         }
         
-        // Draw shadow
-        DrawCircleV(Vector2Add(pos, Vector2{ 2.5f, 2.5f }), r, Color{ 0, 0, 0, 100 });
+        DrawCircle3D(Vector3{ balls[0].position.x, 0.05f, balls[0].position.y }, r, Vector3{ 1.0f, 0.0f, 0.0f }, 90.0f, Color{ 0, 0, 0, 80 });
         
-        // Draw ball body
-        if (overlap) {
-            DrawCircleV(pos, r, Color{ 220, 60, 60, 180 }); // Red warning
-            DrawCircleLinesV(pos, r, Color{ 255, 100, 100, 255 });
-        } else {
-            DrawCircleV(pos, r, Color{ 245, 245, 245, 160 }); // White semitransparent placement
-            DrawCircleLinesV(pos, r, Color{ 255, 255, 255, 220 });
+        Color placeCol = overlap ? Color{ 220, 60, 60, 160 } : Color{ 245, 245, 245, 140 };
+        DrawSphere(pos3D, r, placeCol);
+        DrawSphereWires(pos3D, r, 8, 8, overlap ? Color{ 255, 120, 120, 200 } : Color{ 255, 255, 255, 200 });
+    }
+    
+    EndMode3D();
+    
+    // 3. Draw 2D Billboard Ball Specular Gloss Highlights & Numbers
+    for (size_t i = 0; i < balls.size(); ++i) {
+        const auto& ball = balls[i];
+        if (ball.isPocketed) continue;
+        if (i == 0 && state == STATE_FOUL_PLACEMENT) continue;
+        
+        float currentRadius = ball.radius * ball.pocketingScale;
+        Vector3 center3D = { ball.position.x, currentRadius, ball.position.y };
+        Vector3 edge3D = { ball.position.x, currentRadius + currentRadius, ball.position.y };
+        
+        Vector2 centerScreen = GetWorldToScreen(center3D, camera);
+        Vector2 edgeScreen = GetWorldToScreen(edge3D, camera);
+        
+        float screenRadius = Vector2Distance(centerScreen, edgeScreen);
+        
+        if (screenRadius > 2.0f && centerScreen.x >= 0 && centerScreen.x <= 1080 && centerScreen.y >= 0 && centerScreen.y <= 720) {
+            
+            // Only draw numbers/plates for object balls (number != 0)
+            if (ball.number != 0) {
+                // Draw white background circle overlaying the sphere center
+                DrawCircleV(centerScreen, screenRadius * 0.42f * ball.pocketingScale, Color{ 253, 253, 250, 255 });
+                
+                char numStr[4];
+                sprintf(numStr, "%d", ball.number);
+                
+                float fontSize = screenRadius * 0.85f * ball.pocketingScale;
+                if (ball.number >= 10) fontSize = screenRadius * 0.70f * ball.pocketingScale;
+                
+                int textWidth = MeasureText(numStr, fontSize);
+                DrawText(numStr, centerScreen.x - textWidth / 2.0f, centerScreen.y - fontSize / 2.0f, fontSize, Color{ 15, 15, 15, 255 });
+            }
+            
+            // Draw specular highlight circle overlay offset top-left on the ball
+            Vector2 highlightPos = Vector2{ centerScreen.x - screenRadius * 0.28f, centerScreen.y - screenRadius * 0.28f };
+            DrawCircleV(highlightPos, screenRadius * 0.22f * ball.pocketingScale, Color{ 255, 255, 255, 130 });
+            
+            // Draw a subtle dark shadow overlay offset bottom-right for 3D volume gradient
+            Vector2 shadingPos = Vector2{ centerScreen.x + screenRadius * 0.2f, centerScreen.y + screenRadius * 0.2f };
+            DrawCircleV(shadingPos, screenRadius * 0.6f * ball.pocketingScale, Color{ 0, 0, 0, 25 });
         }
-        
-        // spec highlight
-        DrawCircleV(Vector2Add(pos, Vector2{ -r * 0.3f, -r * 0.3f }), r * 0.22f, Color{ 255, 255, 255, 100 });
     }
-    
-    // Draw aiming guidelines and cue stick
-    if (state == STATE_PLAYING && !wasMoving) {
-        cue.DrawGuidelines(balls[0].position, balls[0].radius, balls, table);
-        cue.Draw(balls[0].position, balls[0].radius);
-    }
-    
-    // 5. Glassmorphic Header Bar HUD
     DrawRectangle(0, 0, 1080, 100, Color{ 14, 22, 34, 230 });
     DrawLine(0, 100, 1080, 100, Color{ 36, 60, 96, 255 });
     

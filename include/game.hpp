@@ -43,6 +43,11 @@ public:
     bool wasMoving;
     bool cueBallHitSomething;
     
+    Camera3D camera;
+    Texture2D ballTextures[16];
+    Model ballModel;
+    bool modelsLoaded;
+    
     Game();
     ~Game();
     
@@ -52,6 +57,8 @@ public:
     void Draw() const;
 
 private:
+    void Load3DAssets();
+    void Unload3DAssets();
     void InitAudio();
     void CloseAudio();
     void SetupRack();

@@ -38,6 +38,7 @@ Ball::Ball(Vector2 pos, int num, float rad)
     pocketingScale = 1.0f;
     targetPocket = Vector2Zero();
     isAnimatingPocket = false;
+    orientation = QuaternionIdentity();
 }
 
 void Ball::Reset(Vector2 pos) {
@@ -48,6 +49,7 @@ void Ball::Reset(Vector2 pos) {
     pocketingScale = 1.0f;
     targetPocket = Vector2Zero();
     isAnimatingPocket = false;
+    orientation = QuaternionIdentity();
 }
 
 void Ball::StartPocketing(Vector2 pocketPos) {
@@ -76,69 +78,18 @@ void Ball::Update(float dt) {
     } else {
         // Integrate position
         position = Vector2Add(position, Vector2Scale(velocity, dt));
+        
+        // Accumulate rolling rotation in 3D space
+        float speed = Vector2Length(velocity);
+        if (speed > 0.0f) {
+            Vector3 rotAxis = Vector3Normalize(Vector3{ velocity.y, 0.0f, -velocity.x });
+            float angleChange = (speed * dt) / radius;
+            Quaternion deltaRot = QuaternionFromAxisAngle(rotAxis, angleChange);
+            orientation = QuaternionMultiply(deltaRot, orientation);
+        }
     }
 }
 
 void Ball::Draw() const {
-    if (isPocketed) return;
-    
-    float currentRadius = radius * pocketingScale;
-    unsigned char alpha = (unsigned char)(255 * pocketingAlpha);
-    
-    // 1. Shadow underneath (drawn offset bottom-right)
-    Color shadowColor = Color{ 0, 0, 0, (unsigned char)(100 * pocketingAlpha) };
-    Vector2 shadowOffset = Vector2Scale(Vector2{ 2.5f, 2.5f }, pocketingScale);
-    DrawCircleV(Vector2Add(position, shadowOffset), currentRadius, shadowColor);
-    
-    // 2. Base Ball Body
-    Color mainColor = color;
-    mainColor.a = alpha;
-    
-    Color whiteColor = Color{ 255, 255, 255, alpha };
-    Color blackColor = Color{ 15, 15, 15, alpha };
-    Color numberBgColor = Color{ 255, 255, 255, alpha };
-    Color textCol = Color{ 15, 15, 15, alpha };
-    
-    if (type == BallType::Cue) {
-        // Cue ball: completely white/cream
-        Color cueWhite = Color{ 250, 248, 240, alpha };
-        DrawCircleV(position, currentRadius, cueWhite);
-    } else if (type == BallType::EightBall) {
-        // 8-Ball: Black with white number plate
-        DrawCircleV(position, currentRadius, blackColor);
-        DrawCircleV(position, currentRadius * 0.42f, numberBgColor);
-        
-        float fontSize = 9.0f * pocketingScale;
-        DrawText("8", position.x - 3.0f * pocketingScale, position.y - 4.5f * pocketingScale, fontSize, textCol);
-    } else {
-        if (type == BallType::Striped) {
-            // Striped: White base, then colored stripe, then white number plate
-            DrawCircleV(position, currentRadius, whiteColor);
-            
-            // Draw colored stripe as thick line across
-            Vector2 leftPoint = Vector2{ position.x - currentRadius * 0.85f, position.y };
-            Vector2 rightPoint = Vector2{ position.x + currentRadius * 0.85f, position.y };
-            DrawLineEx(leftPoint, rightPoint, currentRadius * 0.95f, mainColor);
-        } else {
-            // Solid
-            DrawCircleV(position, currentRadius, mainColor);
-        }
-        
-        // Number Bg (white plate)
-        DrawCircleV(position, currentRadius * 0.42f, numberBgColor);
-        
-        // Draw text number
-        char numStr[3];
-        sprintf(numStr, "%d", number);
-        float fontSize = 9.0f * pocketingScale;
-        if (number >= 10) fontSize = 7.5f * pocketingScale; // Shrink font for double digits
-        
-        int textWidth = MeasureText(numStr, fontSize);
-        DrawText(numStr, position.x - textWidth / 2.0f, position.y - fontSize / 2.0f, fontSize, textCol);
-    }
-    
-    // 3. Glossy specular highlight (white circle overlay offset top-left)
-    Color highlightColor = Color{ 255, 255, 255, (unsigned char)(110 * pocketingAlpha) };
-    Vector2 highlightPos = Vector2Add(position, Vector2Scale(Vector2{ -currentRadius * 0.3f, -currentRadius * 0.3f }, 1.0f));
-    DrawCircleV(highlightPos, currentRadius * 0.22f, highlightColor);
+    // Left empty: rendering is handled inside Game::Draw using 3D meshes
 }
