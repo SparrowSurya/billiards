@@ -655,11 +655,10 @@ void Game::Draw() const {
             DrawLine3D(p1, p2, Color{ 255, 255, 255, 140 });
         }
         
+        // Draw ghost ball as a flat grey circle on the table felt at the target/collision point
+        DrawCircle3D(Vector3{ ghost3D.x, 0.05f, ghost3D.z }, ballRadius, Vector3{ 1.0f, 0.0f, 0.0f }, 90.0f, Color{ 150, 150, 150, 120 });
+        
         if (closestBallIdx != -1) {
-            // Draw ghost sphere outline
-            DrawSphereWires(ghost3D, ballRadius, 8, 8, Color{ 255, 255, 255, 120 });
-            DrawSphere(ghost3D, ballRadius, Color{ 255, 255, 255, 25 });
-            
             const auto& targetBall = balls[closestBallIdx];
             Vector3 target3D = { targetBall.position.x, ballRadius, targetBall.position.y };
             
@@ -726,7 +725,6 @@ void Game::Draw() const {
     // Draw cue ball in placement state
     if (state == STATE_FOUL_PLACEMENT) {
         float r = balls[0].radius;
-        Vector3 pos3D = Vector3{ balls[0].position.x, r, balls[0].position.y };
         
         // Check overlap
         bool overlap = false;
@@ -737,11 +735,12 @@ void Game::Draw() const {
             }
         }
         
-        DrawCircle3D(Vector3{ balls[0].position.x, 0.05f, balls[0].position.y }, r, Vector3{ 1.0f, 0.0f, 0.0f }, 90.0f, Color{ 0, 0, 0, 80 });
+        // Draw shadow
+        DrawCircle3D(Vector3{ balls[0].position.x, 0.05f, balls[0].position.y }, r * 1.05f, Vector3{ 1.0f, 0.0f, 0.0f }, 90.0f, Color{ 0, 0, 0, 80 });
         
+        // Draw placement ball as a flat circle on the table felt (red warning for overlap, white/grey for valid)
         Color placeCol = overlap ? Color{ 220, 60, 60, 160 } : Color{ 245, 245, 245, 140 };
-        DrawSphere(pos3D, r, placeCol);
-        DrawSphereWires(pos3D, r, 8, 8, overlap ? Color{ 255, 120, 120, 200 } : Color{ 255, 255, 255, 200 });
+        DrawCircle3D(Vector3{ balls[0].position.x, 0.06f, balls[0].position.y }, r, Vector3{ 1.0f, 0.0f, 0.0f }, 90.0f, placeCol);
     }
     
     EndMode3D();
