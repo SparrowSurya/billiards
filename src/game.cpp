@@ -131,8 +131,8 @@ void Game::Load3DAssets() {
     
     // 2. Generate procedurally textured images for all 16 balls and load them as Texture2D maps
     for (int i = 0; i < 16; ++i) {
-        int w = 512;
-        int h = 256;
+        int w = 256;
+        int h = 512;
         
         Color baseCol;
         if (i == 0) baseCol = Color{ 252, 250, 242, 255 }; // Cream Cue ball
@@ -156,7 +156,7 @@ void Game::Load3DAssets() {
         
         Image img = GenImageColor(w, h, baseCol);
         
-        // Draw horizontal colored stripe for striped balls (9 to 15)
+        // Draw vertical colored stripe for striped balls (9 to 15)
         if (i > 8) {
             Color stripeCol;
             switch (i - 8) {
@@ -169,36 +169,54 @@ void Game::Load3DAssets() {
                 case 7: stripeCol = Color{ 120, 35, 35, 255 }; break;   // Maroon/Brown
                 default: stripeCol = WHITE; break;
             }
-            ImageDrawRectangle(&img, 0, 64, w, 128, stripeCol);
+            ImageDrawRectangle(&img, w * 0.25f, 0, w * 0.5f, h, stripeCol);
         }
         
         // Draw number plates (white circles) and the number text
         if (i != 0) { // Cue ball does not have number plates
             // Draw dual white circles centered in both hemispheres
-            ImageDrawCircle(&img, w * 0.25f, h * 0.5f, 42, WHITE);
-            ImageDrawCircle(&img, w * 0.75f, h * 0.5f, 42, WHITE);
+            ImageDrawCircle(&img, w * 0.5f, h * 0.25f, 42, WHITE);
+            ImageDrawCircle(&img, w * 0.5f, h * 0.75f, 42, WHITE);
             
             char numStr[4];
             sprintf(numStr, "%d", i);
             
-            if (useDefaultFallback) {
-                int fontS = 44;
-                int textW = MeasureText(numStr, fontS);
-                ImageDrawText(&img, numStr, (w * 0.25f) - textW / 2.0f, (h * 0.5f) - fontS / 2.0f, fontS, Color{ 15, 15, 15, 255 });
-                ImageDrawText(&img, numStr, (w * 0.75f) - textW / 2.0f, (h * 0.5f) - fontS / 2.0f, fontS, Color{ 15, 15, 15, 255 });
-            } else {
-                float fontSize = 44.0f;
-                Vector2 textDim = MeasureTextEx(ballFont, numStr, fontSize, 0.0f);
-                Vector2 textPos1 = { (w * 0.25f) - textDim.x / 2.0f, (h * 0.5f) - textDim.y / 2.0f };
-                Vector2 textPos2 = { (w * 0.75f) - textDim.x / 2.0f, (h * 0.5f) - textDim.y / 2.0f };
-                ImageDrawTextEx(&img, ballFont, numStr, textPos1, fontSize, 0.0f, Color{ 15, 15, 15, 255 });
-                ImageDrawTextEx(&img, ballFont, numStr, textPos2, fontSize, 0.0f, Color{ 15, 15, 15, 255 });
+            Font fontToUse = useDefaultFallback ? GetFontDefault() : ballFont;
+            float fontSpacing = useDefaultFallback ? 1.0f : 0.0f;
+            float fontSize = 44.0f;
+            
+            Vector2 textDim = MeasureTextEx(fontToUse, numStr, fontSize, fontSpacing);
+            if (textDim.x < 1.0f) textDim.x = 1.0f;
+            if (textDim.y < 1.0f) textDim.y = 1.0f;
+            
+            // Draw Circle 1 text (rotated CCW, flipped horizontally to map correct direction)
+            {
+                Image textImg = GenImageColor(textDim.x, textDim.y, BLANK);
+                ImageDrawTextEx(&textImg, fontToUse, numStr, Vector2{ 0, 0 }, fontSize, fontSpacing, Color{ 15, 15, 15, 255 });
+                ImageRotateCCW(&textImg);
+                ImageFlipHorizontal(&textImg);
+                int destX = (int)(w * 0.5f) - textImg.width / 2;
+                int destY = (int)(h * 0.25f) - textImg.height / 2;
+                ImageDraw(&img, textImg, Rectangle{ 0.0f, 0.0f, (float)textImg.width, (float)textImg.height }, Rectangle{ (float)destX, (float)destY, (float)textImg.width, (float)textImg.height }, WHITE);
+                UnloadImage(textImg);
+            }
+            
+            // Draw Circle 2 text (rotated CW, flipped horizontally to map correct direction)
+            {
+                Image textImg = GenImageColor(textDim.x, textDim.y, BLANK);
+                ImageDrawTextEx(&textImg, fontToUse, numStr, Vector2{ 0, 0 }, fontSize, fontSpacing, Color{ 15, 15, 15, 255 });
+                ImageRotateCW(&textImg);
+                ImageFlipHorizontal(&textImg);
+                int destX = (int)(w * 0.5f) - textImg.width / 2;
+                int destY = (int)(h * 0.75f) - textImg.height / 2;
+                ImageDraw(&img, textImg, Rectangle{ 0.0f, 0.0f, (float)textImg.width, (float)textImg.height }, Rectangle{ (float)destX, (float)destY, (float)textImg.width, (float)textImg.height }, WHITE);
+                UnloadImage(textImg);
             }
         }
         
         ballTextures[i] = LoadTextureFromImage(img);
-        GenTextureMipmaps(&ballTextures[i]);
         SetTextureFilter(ballTextures[i], TEXTURE_FILTER_BILINEAR);
+        SetTextureWrap(ballTextures[i], TEXTURE_WRAP_REPEAT);
         UnloadImage(img);
     }
     
@@ -803,12 +821,13 @@ void Game::Draw() const {
         if (screenRadius > 2.0f && centerScreen.x >= 0 && centerScreen.x <= 1080 && centerScreen.y >= 0 && centerScreen.y <= 720) {
             // A. Soft spherical shading vignette (simulates 3D Lambertian diffuse lighting)
             // Fades from transparent in the center to dark grey/black at the edges
-            DrawCircleGradient((int)centerScreen.x, (int)centerScreen.y, screenRadius * 1.02f, Color{ 0, 0, 0, 0 }, Color{ 0, 0, 0, 150 });
+            DrawCircleGradient((int)centerScreen.x, (int)centerScreen.y, screenRadius * 1.02f, Color{ 0, 0, 0, 0 }, Color{ 0, 0, 0, 85 });
             
             // B. High-gloss specular highlight spot (simulates smooth overhead lighting reflection)
             // Offset top-left, fades from bright white at the center to transparent
             Vector2 highlightPos = { centerScreen.x - screenRadius * 0.32f, centerScreen.y - screenRadius * 0.32f };
-            DrawCircleGradient((int)highlightPos.x, (int)highlightPos.y, screenRadius * 0.45f, Color{ 255, 255, 255, 200 }, Color{ 255, 255, 255, 0 });
+            DrawCircleGradient((int)highlightPos.x, (int)highlightPos.y, screenRadius * 0.28f, Color{ 255, 255, 255, 180 }, Color{ 255, 255, 255, 0 });
+            DrawCircleGradient((int)highlightPos.x, (int)highlightPos.y, screenRadius * 0.12f, Color{ 255, 255, 255, 245 }, Color{ 255, 255, 255, 0 });
         }
     }
     DrawRectangle(0, 0, 1080, 100, Color{ 14, 22, 34, 230 });
