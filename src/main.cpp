@@ -56,11 +56,11 @@ int main(void) {
             if (game.state == STATE_MAIN_MENU) {
                 ClearBackground(BLACK); // Black borders for main menu letterboxing/pillarboxing
                 
-                float scale = std::min((float)GetScreenWidth() / virtualWidth, (float)GetScreenHeight() / virtualHeight);
+                float scale = std::min((float)GetRenderWidth() / virtualWidth, (float)GetRenderHeight() / virtualHeight);
                 
                 Rectangle destRec = {
-                    (GetScreenWidth() - ((float)virtualWidth * scale)) * 0.5f,
-                    (GetScreenHeight() - ((float)virtualHeight * scale)) * 0.5f,
+                    (GetRenderWidth() - ((float)virtualWidth * scale)) * 0.5f,
+                    (GetRenderHeight() - ((float)virtualHeight * scale)) * 0.5f,
                     (float)virtualWidth * scale,
                     (float)virtualHeight * scale
                 };
@@ -73,16 +73,16 @@ int main(void) {
                 // Clear screen with the dark background slate color to avoid harsh black borders in gameplay
                 ClearBackground(Color{ 10, 15, 22, 255 });
                 
-                float scale = std::min((float)GetScreenWidth() / virtualWidth, (float)GetScreenHeight() / virtualHeight);
+                float scale = std::min((float)GetRenderWidth() / virtualWidth, (float)GetRenderHeight() / virtualHeight);
                 if (scale <= 0.0f) scale = 1.0f;
                 
                 float headerHeightOnScreen = 100.0f * scale;
                 float headerWidthOnScreen = 1080.0f * scale;
-                float headerX = (GetScreenWidth() - headerWidthOnScreen) * 0.5f;
+                float headerX = (GetRenderWidth() - headerWidthOnScreen) * 0.5f;
                 
                 // Draw header background spanning the whole screen width (no letterbox bars above the header)
-                DrawRectangle(0, 0, GetScreenWidth(), (int)headerHeightOnScreen, Color{ 14, 22, 34, 255 });
-                DrawLine(0, (int)headerHeightOnScreen, GetScreenWidth(), (int)headerHeightOnScreen, Color{ 36, 60, 96, 255 });
+                DrawRectangle(0, 0, GetRenderWidth(), (int)headerHeightOnScreen, Color{ 14, 22, 34, 255 });
+                DrawLine(0, (int)headerHeightOnScreen, GetRenderWidth(), (int)headerHeightOnScreen, Color{ 36, 60, 96, 255 });
                 
                 // Draw header texture content (top 100px of virtual screen) centered
                 // Texture is Y-flipped, so top 100px of texture is Y = 620.0f to 720.0f, height is -100.0f
@@ -92,8 +92,8 @@ int main(void) {
                 
                 // Draw board centered in the remaining space below the header
                 float boardH = 620.0f * scale;
-                float boardY = headerHeightOnScreen + (GetScreenHeight() - headerHeightOnScreen - boardH) * 0.5f;
-                float boardX = (GetScreenWidth() - headerWidthOnScreen) * 0.5f;
+                float boardY = headerHeightOnScreen + (GetRenderHeight() - headerHeightOnScreen - boardH) * 0.5f;
+                float boardX = (GetRenderWidth() - headerWidthOnScreen) * 0.5f;
                 
                 // Texture is Y-flipped, so board (bottom 620px of virtual screen) is Y = 0.0f to 620.0f, height is -620.0f
                 Rectangle boardSource = { 0.0f, 0.0f, 1080.0f, -620.0f };
