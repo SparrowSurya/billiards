@@ -1,7 +1,7 @@
 #include "table.hpp"
 
-Table::Table(float centerX, float centerY, float w, float h, float pocketRad)
-    : width(w), height(h), pocketRadius(pocketRad) {
+Table::Table(float centerX, float centerY, float w, float h, float cornerPocketRad, float sidePocketRad)
+    : width(w), height(h), pocketRadius(cornerPocketRad), sidePocketRadius(sidePocketRad) {
     
     left = centerX - w / 2.0f;
     right = centerX + w / 2.0f;
@@ -13,16 +13,16 @@ Table::Table(float centerX, float centerY, float w, float h, float pocketRad)
     float cornerOffset = 5.0f;
     float middleOffset = 9.0f;
     pockets.push_back(Pocket{ { left - cornerOffset, top - cornerOffset }, pocketRadius }); // Top-Left
-    pockets.push_back(Pocket{ { centerX, top - middleOffset }, pocketRadius }); // Top-Middle
+    pockets.push_back(Pocket{ { centerX, top - middleOffset }, sidePocketRadius }); // Top-Middle
     pockets.push_back(Pocket{ { right + cornerOffset, top - cornerOffset }, pocketRadius }); // Top-Right
     pockets.push_back(Pocket{ { left - cornerOffset, bottom + cornerOffset }, pocketRadius }); // Bottom-Left
-    pockets.push_back(Pocket{ { centerX, bottom + middleOffset }, pocketRadius }); // Bottom-Middle
+    pockets.push_back(Pocket{ { centerX, bottom + middleOffset }, sidePocketRadius }); // Bottom-Middle
     pockets.push_back(Pocket{ { right + cornerOffset, bottom + cornerOffset }, pocketRadius }); // Bottom-Right
     
     // Set up cushions (using the pocket gaps)
     // We start each cushion segment a bit away from the pocket centers
     float gapCorner = pocketRadius * 1.3f;
-    float gapMiddle = pocketRadius * 0.95f;
+    float gapMiddle = sidePocketRadius * 0.95f;
     
     // Top Cushions
     cushions.push_back(CushionSegment{ { left + gapCorner, top }, { centerX - gapMiddle, top } });
@@ -60,9 +60,9 @@ void Table::Draw(bool drawSnookerD) const {
     
     // Draw Snooker D & Baulk Line visually on the felt
     if (drawSnookerD) {
-        float baulkX = left + width * 0.25f;
+        float baulkX = left + width * 0.206f;
         float centerY = (top + bottom) / 2.0f;
-        float D_radius = 85.0f;
+        float D_radius = width * (11.5f / 140.5f);
         
         Color markingColor = Color{ 255, 255, 255, 30 }; // Soft, semi-transparent white
         
@@ -98,7 +98,7 @@ void Table::Draw(bool drawSnookerD) const {
     
     float cushionThick = 12.0f;
     float gapCorner = pocketRadius * 1.3f;
-    float gapMiddle = pocketRadius * 0.95f;
+    float gapMiddle = sidePocketRadius * 0.95f;
     
     // Top Left Cushion
     DrawRectangle(left + gapCorner, top - cushionThick, centerX - gapMiddle - (left + gapCorner), cushionThick, cushionColor);

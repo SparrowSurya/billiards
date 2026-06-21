@@ -74,7 +74,7 @@ static Sound GeneratePocketSound() {
 }
 
 Game::Game()
-    : table(540.0f, 390.0f, 900.0f, 450.0f, 26.0f),
+    : table(540.0f, 390.0f, 900.0f, 450.0f, 20.25f, 22.5f),
       cue(70.0f),
       state(STATE_MAIN_MENU),
       mode(MODE_8BALL),
@@ -273,17 +273,20 @@ void Game::Unload3DAssets() {
 void Game::SetupRack() {
     balls.clear();
     
-    float ballRadius = 14.0f;
+    float ballRadius = (mode == MODE_SNOOKER) ? 7.06f : 10.125f;
     float centerY = table.top + table.height * 0.5f;
     
     if (mode == MODE_SNOOKER) {
         // Snooker setup:
         // 1. Cue ball (0) inside D area (slightly to the right and above center baulk)
-        float baulkX = table.left + table.width * 0.25f;
-        balls.push_back(Ball({ table.left + table.width * 0.20f, centerY + 25.0f }, 0, ballRadius));
+        float baulkX = table.left + table.width * 0.206f;
+        float D_radius = table.width * (11.5f / 140.5f);
+        float pinkX = table.left + table.width * 0.75f;
+        float blackX = table.right - table.width * (12.75f / 140.5f);
+        
+        balls.push_back(Ball({ table.left + table.width * 0.16f, centerY + 20.0f }, 0, ballRadius));
         
         // 2. Red balls: 15 balls with number = 16 (Red) in a triangle behind Pink
-        float pinkX = table.left + table.width * 0.74f; // Pink spot
         float redStartX = pinkX + ballRadius * 2.0f + 2.0f; // Snug behind Pink
         
         float rowSpacing = ballRadius * 1.732f * 0.98f;
@@ -298,17 +301,16 @@ void Game::SetupRack() {
         }
         
         // 3. Colored balls:
-        float D_radius = 85.0f;
         balls.push_back(Ball({ baulkX, centerY + D_radius }, 17, ballRadius)); // Yellow (17)
         balls.push_back(Ball({ baulkX, centerY - D_radius }, 18, ballRadius)); // Green (18)
         balls.push_back(Ball({ baulkX, centerY }, 19, ballRadius));           // Brown (19)
         balls.push_back(Ball({ table.left + table.width * 0.50f, centerY }, 20, ballRadius)); // Blue (20)
         balls.push_back(Ball({ pinkX, centerY }, 21, ballRadius));            // Pink (21)
-        balls.push_back(Ball({ table.left + table.width * 0.92f, centerY }, 22, ballRadius)); // Black (22)
+        balls.push_back(Ball({ blackX, centerY }, 22, ballRadius));           // Black (22)
         
     } else {
         // Pool setup (Triangle rack of 15 standard pool balls 1-15)
-        float startX = table.left + table.width * 0.72f;
+        float startX = table.left + table.width * 0.75f;
         
         // Add cue ball (number 0) at the kitchen spot
         balls.push_back(Ball({ table.left + table.width * 0.25f, centerY }, 0, ballRadius));
@@ -337,6 +339,14 @@ void Game::SetupRack() {
 
 void Game::ResetGame(GameMode selectedMode) {
     mode = selectedMode;
+    
+    // Re-initialize table geometry and pocket sizes for regulation accuracy
+    if (mode == MODE_SNOOKER) {
+        table = Table(540.0f, 390.0f, 960.0f, 480.0f, 11.6f, 14.3f);
+    } else {
+        table = Table(540.0f, 390.0f, 900.0f, 450.0f, 20.25f, 22.5f);
+    }
+    
     state = (mode == MODE_SNOOKER) ? STATE_FOUL_PLACEMENT : STATE_PLAYING;
     shots = 0;
     fouls = 0;
@@ -481,8 +491,9 @@ void Game::HandlePhysics(float dt) {
             
             for (const auto& pocket : table.pockets) {
                 float dist = Vector2Distance(ball.position, pocket.position);
-                // Sink threshold slightly inset (0.92 of pocket radius)
-                if (dist < pocket.radius * 0.92f) {
+                // Sink threshold slightly inset (0.85 for snooker to simulate tight curved entries, 0.92 for pool)
+                float threshold = (mode == MODE_SNOOKER) ? 0.85f : 0.92f;
+                if (dist < pocket.radius * threshold) {
                     ball.StartPocketing(pocket.position);
                     
                     if (audioInitialized) {
@@ -830,7 +841,8 @@ void Game::CheckTurnEnding() {
             state = STATE_FOUL_PLACEMENT;
             popupMessage = "FOUL: Scratch! Cue ball pocketed.";
             popupTimer = 2.5f;
-            balls[0].Reset({ table.left + table.width * 0.25f, table.top + table.height * 0.5f });
+            float startX = (mode == MODE_SNOOKER) ? (table.left + table.width * 0.16f) : (table.left + table.width * 0.25f);
+            balls[0].Reset({ startX, table.top + table.height * 0.5f });
         } else if (!cueBallHitSomething) {
             fouls++;
             state = STATE_FOUL_PLACEMENT;
@@ -840,7 +852,8 @@ void Game::CheckTurnEnding() {
     } else {
         // PRACTICE MODE (Sandbox: no rules, just respawn key elements)
         if (scratch) {
-            balls[0].Reset({ table.left + table.width * 0.25f, table.top + table.height * 0.5f });
+            float startX = (mode == MODE_SNOOKER) ? (table.left + table.width * 0.16f) : (table.left + table.width * 0.25f);
+            balls[0].Reset({ startX, table.top + table.height * 0.5f });
             popupMessage = "Scratch (Respawned)";
             popupTimer = 1.5f;
         }
@@ -848,7 +861,7 @@ void Game::CheckTurnEnding() {
             // Respawn 8-ball at foot spot
             for (auto& b : balls) {
                 if (b.number == 8) {
-                    b.Reset({ table.left + table.width * 0.72f, table.top + table.height * 0.5f });
+                    b.Reset({ table.left + table.width * 0.75f, table.top + table.height * 0.5f });
                     break;
                 }
             }
@@ -990,9 +1003,9 @@ void Game::Update(float dt) {
             // Snooker: cue ball in hand must be placed inside or on the D.
             // D is centered at (baulkX, centerY) with radius D_radius.
             // In Snooker, the D is the semi-circle behind/to the left of the baulk line (x <= baulkX).
-            float baulkX = table.left + table.width * 0.25f;
+            float baulkX = table.left + table.width * 0.206f;
             float centerY = table.top + table.height * 0.5f;
-            float D_radius = 85.0f;
+            float D_radius = table.width * (11.5f / 140.5f);
             
             if (pos.x > baulkX) pos.x = baulkX;
             
@@ -1725,9 +1738,10 @@ void Game::Draw() const {
 
 Vector2 Game::GetSnookerSpot(int ballNumber) const {
     float centerY = table.top + table.height * 0.5f;
-    float baulkX = table.left + table.width * 0.25f;
-    float D_radius = 85.0f;
-    float pinkX = table.left + table.width * 0.74f;
+    float baulkX = table.left + table.width * 0.206f;
+    float D_radius = table.width * (11.5f / 140.5f);
+    float pinkX = table.left + table.width * 0.75f;
+    float blackX = table.right - table.width * (12.75f / 140.5f);
     
     switch (ballNumber) {
         case 17: return Vector2{ baulkX, centerY + D_radius }; // Yellow
@@ -1735,8 +1749,8 @@ Vector2 Game::GetSnookerSpot(int ballNumber) const {
         case 19: return Vector2{ baulkX, centerY };           // Brown
         case 20: return Vector2{ table.left + table.width * 0.50f, centerY }; // Blue
         case 21: return Vector2{ pinkX, centerY };            // Pink
-        case 22: return Vector2{ table.left + table.width * 0.92f, centerY }; // Black
-        case 0:  return Vector2{ table.left + table.width * 0.20f, centerY + 25.0f }; // Cue Ball (default)
+        case 22: return Vector2{ blackX, centerY };           // Black
+        case 0:  return Vector2{ table.left + table.width * 0.16f, centerY + 20.0f }; // Cue Ball (default)
         default: return Vector2{ baulkX, centerY };
     }
 }

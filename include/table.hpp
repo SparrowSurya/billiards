@@ -20,11 +20,12 @@ public:
     float bottom;
     float width;
     float height;
-    float pocketRadius;
+    float pocketRadius; // Corner pocket radius
+    float sidePocketRadius; // Side pocket radius
     
     std::vector<CushionSegment> cushions;
     std::vector<Pocket> pockets;
 
-    Table(float centerX, float centerY, float w, float h, float pocketRad);
+    Table(float centerX, float centerY, float w, float h, float cornerPocketRad, float sidePocketRad);
     void Draw(bool drawSnookerD = false) const;
 };
