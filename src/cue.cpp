@@ -21,7 +21,7 @@ void CueStick::Update(Vector2 cueBallPos, float ballRadius, bool isCueBallMoving
         return;
     }
 
-    Vector2 mousePos = GetScaledMousePosition();
+    Vector2 mousePos = GetScaledMousePosition(false);
 
     if (!isAiming) {
         isVisible = false;

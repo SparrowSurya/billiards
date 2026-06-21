@@ -193,7 +193,7 @@ void Game::Load3DAssets() {
             ImageDrawCircle(&img, w * 0.5f, h * 0.75f, 42, WHITE);
             
             char numStr[4];
-            sprintf(numStr, "%d", i);
+            snprintf(numStr, sizeof(numStr), "%d", i);
             
             Font fontToUse = useDefaultFallback ? GetFontDefault() : mainFont;
             float fontSpacing = useDefaultFallback ? 1.0f : 0.0f;
@@ -768,7 +768,7 @@ void Game::CheckTurnEnding() {
             
             // Setup popup alert
             static char popupBuf[128];
-            sprintf(popupBuf, "FOUL: %s Penalty -%d. Streak reset.", foulReason, penalty);
+            snprintf(popupBuf, sizeof(popupBuf), "FOUL: %s Penalty -%d. Streak reset.", foulReason, penalty);
             popupMessage = popupBuf;
             popupTimer = 3.0f;
             
@@ -838,12 +838,12 @@ void Game::CheckTurnEnding() {
                 
                 static char popupBuf[128];
                 if (state == STATE_GAME_END) {
-                    sprintf(popupBuf, "Final Color Sunk! +%d pts", pointsEarned);
+                    snprintf(popupBuf, sizeof(popupBuf), "Final Color Sunk! +%d pts", pointsEarned);
                 } else {
                     if (comboStreak > 2) {
-                        sprintf(popupBuf, "+%d pts (Streak x%d!)", pointsEarned, comboStreak - 1);
+                        snprintf(popupBuf, sizeof(popupBuf), "+%d pts (Streak x%d!)", pointsEarned, comboStreak - 1);
                     } else {
-                        sprintf(popupBuf, "+%d pts", pointsEarned);
+                        snprintf(popupBuf, sizeof(popupBuf), "+%d pts", pointsEarned);
                     }
                 }
                 popupMessage = popupBuf;
@@ -965,7 +965,7 @@ void Game::Update(float dt) {
         popupTimer -= dt;
     }
     
-    Vector2 mouse = GetScaledMousePosition();
+    Vector2 mouse = GetScaledMousePosition(state == STATE_MAIN_MENU);
     
     if (state == STATE_MAIN_MENU) {
         Rectangle poolCard = { 180, 260, 320, 280 };
@@ -1411,38 +1411,38 @@ void Game::DrawGameplay() const {
     
     DrawText("SHOTS", statsCol1, 22, 10, Color{ 100, 120, 145, 255 });
     char shotStr[10];
-    sprintf(shotStr, "%02d", shots);
+    snprintf(shotStr, sizeof(shotStr), "%02d", shots);
     DrawText(shotStr, statsCol1, 36, 26, Color{ 230, 240, 255, 255 });
     
     DrawText("FOULS", statsCol2, 22, 10, Color{ 100, 120, 145, 255 });
     char foulStr[10];
-    sprintf(foulStr, "%02d", fouls);
+    snprintf(foulStr, sizeof(foulStr), "%02d", fouls);
     DrawText(foulStr, statsCol2, 36, 26, (fouls > 0) ? Color{ 230, 100, 100, 255 } : Color{ 230, 240, 255, 255 });
     
     if (mode == MODE_SNOOKER) {
         DrawText("SCORE", statsCol3, 22, 10, Color{ 100, 120, 145, 255 });
         char scoreStr[16];
-        sprintf(scoreStr, "%d", score);
+        snprintf(scoreStr, sizeof(scoreStr), "%d", score);
         DrawText(scoreStr, statsCol3, 36, 26, Color{ 110, 210, 130, 255 });
         
         DrawText("STREAK", statsCol4, 22, 10, Color{ 100, 120, 145, 255 });
         char streakStr[10];
-        sprintf(streakStr, "x%d", comboStreak);
+        snprintf(streakStr, sizeof(streakStr), "x%d", comboStreak);
         DrawText(streakStr, statsCol4, 36, 26, (comboStreak > 1) ? Color{ 235, 195, 30, 255 } : Color{ 230, 240, 255, 255 });
         
         DrawText("BEST", statsCol5, 22, 10, Color{ 100, 120, 145, 255 });
         char bestStr[16];
-        sprintf(bestStr, "%d", highScore);
+        snprintf(bestStr, sizeof(bestStr), "%d", highScore);
         DrawText(bestStr, statsCol5, 36, 26, Color{ 160, 185, 215, 255 });
     } else {
         DrawText("SUNK", statsCol3, 22, 10, Color{ 100, 120, 145, 255 });
         char sunkStr[10];
-        sprintf(sunkStr, "%02d/15", pocketedCount);
+        snprintf(sunkStr, sizeof(sunkStr), "%02d/15", pocketedCount);
         DrawText(sunkStr, statsCol3, 36, 26, Color{ 110, 210, 130, 255 });
     }
     
     // Draw Buttons
-    Vector2 mouse = GetScaledMousePosition();
+    Vector2 mouse = GetScaledMousePosition(false);
     Rectangle restartBtn = { 800, 28, 120, 40 };
     Rectangle quitBtn = { 940, 28, 110, 40 };
     
@@ -1642,7 +1642,7 @@ void Game::DrawMainMenu() const {
     DrawTextEx(fontToUse, subtitleText, Vector2{ 540.0f - subDim.x * 0.5f, 165.0f }, subtitleSize, spacing, Color{ 120, 150, 185, 255 });
     
     // 6. Mode Cards
-    Vector2 mouse = GetScaledMousePosition();
+    Vector2 mouse = GetScaledMousePosition(true);
     Rectangle poolCard = { 180, 260, 320, 280 };
     bool hoverPool = CheckCollisionPointRec(mouse, poolCard);
     
@@ -1742,32 +1742,32 @@ void Game::DrawGameEndScreen() const {
     
     // Stat 2: Total Shots
     char shotsVal[16];
-    sprintf(shotsVal, "%d", shots);
+    snprintf(shotsVal, sizeof(shotsVal), "%d", shots);
     DrawTextEx(fontToUse, "Total Shots:", Vector2{ (float)labelX, 295.0f }, 15.0f, spacing, Color{ 120, 145, 175, 255 });
     DrawTextEx(fontToUse, shotsVal, Vector2{ (float)valueX, 295.0f }, 15.0f, spacing, Color{ 230, 240, 255, 255 });
     
     // Stat 3: Fouls
     char foulsVal[16];
-    sprintf(foulsVal, "%d", fouls);
+    snprintf(foulsVal, sizeof(foulsVal), "%d", fouls);
     DrawTextEx(fontToUse, "Fouls Committed:", Vector2{ (float)labelX, 330.0f }, 15.0f, spacing, Color{ 120, 145, 175, 255 });
     DrawTextEx(fontToUse, foulsVal, Vector2{ (float)valueX, 330.0f }, 15.0f, spacing, (fouls > 0) ? Color{ 230, 100, 100, 255 } : Color{ 230, 240, 255, 255 });
     
     if (mode == MODE_SNOOKER) {
         // Stat 4: Final Score
         char scoreVal[16];
-        sprintf(scoreVal, "%d", score);
+        snprintf(scoreVal, sizeof(scoreVal), "%d", score);
         DrawTextEx(fontToUse, "Final Score:", Vector2{ (float)labelX, 365.0f }, 15.0f, spacing, Color{ 120, 145, 175, 255 });
         DrawTextEx(fontToUse, scoreVal, Vector2{ (float)valueX, 365.0f }, 15.0f, spacing, Color{ 110, 210, 130, 255 });
         
         // Stat 5: Best Streak
         char streakVal[16];
-        sprintf(streakVal, "x%d", comboStreak);
+        snprintf(streakVal, sizeof(streakVal), "x%d", comboStreak);
         DrawTextEx(fontToUse, "Combo Streak:", Vector2{ (float)labelX, 400.0f }, 15.0f, spacing, Color{ 120, 145, 175, 255 });
         DrawTextEx(fontToUse, streakVal, Vector2{ (float)valueX, 400.0f }, 15.0f, spacing, Color{ 235, 195, 30, 255 });
     } else {
         // Stat 4: Sunk Balls
         char sunkVal[16];
-        sprintf(sunkVal, "%d / 15", pocketedCount);
+        snprintf(sunkVal, sizeof(sunkVal), "%d / 15", pocketedCount);
         DrawTextEx(fontToUse, "Balls Pocketed:", Vector2{ (float)labelX, 365.0f }, 15.0f, spacing, Color{ 120, 145, 175, 255 });
         DrawTextEx(fontToUse, sunkVal, Vector2{ (float)valueX, 365.0f }, 15.0f, spacing, Color{ 110, 210, 130, 255 });
     }
@@ -1775,7 +1775,7 @@ void Game::DrawGameEndScreen() const {
     DrawLine(panel.x + 30, 430, panel.x + panel.width - 30, 430, Color{ 36, 60, 96, 255 });
     
     // Action Buttons
-    Vector2 mouse = GetScaledMousePosition();
+    Vector2 mouse = GetScaledMousePosition(false);
     Rectangle playAgainBtn = { 360, 450, 160, 45 };
     Rectangle mainMenuBtn = { 560, 450, 160, 45 };
     

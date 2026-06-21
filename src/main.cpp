@@ -53,21 +53,53 @@ int main(void) {
         
         // Draw the virtual resolution texture target centered on the fullscreen window
         BeginDrawing();
-            ClearBackground(BLACK); // Black borders for pillarboxing/letterboxing
-            
-            float scale = std::min((float)GetScreenWidth() / virtualWidth, (float)GetScreenHeight() / virtualHeight);
-            
-            Rectangle destRec = {
-                (GetScreenWidth() - ((float)virtualWidth * scale)) * 0.5f,
-                (GetScreenHeight() - ((float)virtualHeight * scale)) * 0.5f,
-                (float)virtualWidth * scale,
-                (float)virtualHeight * scale
-            };
-            
-            // OpenGL textures are Y-flipped relative to screen coords, so we flip target height
-            Rectangle sourceRec = { 0.0f, 0.0f, (float)target.texture.width, -(float)target.texture.height };
-            
-            DrawTexturePro(target.texture, sourceRec, destRec, Vector2{ 0, 0 }, 0.0f, WHITE);
+            if (game.state == STATE_MAIN_MENU) {
+                ClearBackground(BLACK); // Black borders for main menu letterboxing/pillarboxing
+                
+                float scale = std::min((float)GetScreenWidth() / virtualWidth, (float)GetScreenHeight() / virtualHeight);
+                
+                Rectangle destRec = {
+                    (GetScreenWidth() - ((float)virtualWidth * scale)) * 0.5f,
+                    (GetScreenHeight() - ((float)virtualHeight * scale)) * 0.5f,
+                    (float)virtualWidth * scale,
+                    (float)virtualHeight * scale
+                };
+                
+                // OpenGL textures are Y-flipped relative to screen coords, so we flip target height
+                Rectangle sourceRec = { 0.0f, 0.0f, (float)target.texture.width, -(float)target.texture.height };
+                
+                DrawTexturePro(target.texture, sourceRec, destRec, Vector2{ 0, 0 }, 0.0f, WHITE);
+            } else {
+                // Clear screen with the dark background slate color to avoid harsh black borders in gameplay
+                ClearBackground(Color{ 10, 15, 22, 255 });
+                
+                float scale = std::min((float)GetScreenWidth() / virtualWidth, (float)GetScreenHeight() / virtualHeight);
+                if (scale <= 0.0f) scale = 1.0f;
+                
+                float headerHeightOnScreen = 100.0f * scale;
+                float headerWidthOnScreen = 1080.0f * scale;
+                float headerX = (GetScreenWidth() - headerWidthOnScreen) * 0.5f;
+                
+                // Draw header background spanning the whole screen width (no letterbox bars above the header)
+                DrawRectangle(0, 0, GetScreenWidth(), (int)headerHeightOnScreen, Color{ 14, 22, 34, 255 });
+                DrawLine(0, (int)headerHeightOnScreen, GetScreenWidth(), (int)headerHeightOnScreen, Color{ 36, 60, 96, 255 });
+                
+                // Draw header texture content (top 100px of virtual screen) centered
+                // Texture is Y-flipped, so top 100px of texture is Y = 620.0f to 720.0f, height is -100.0f
+                Rectangle headerSource = { 0.0f, 620.0f, 1080.0f, -100.0f };
+                Rectangle headerDest = { headerX, 0.0f, headerWidthOnScreen, headerHeightOnScreen };
+                DrawTexturePro(target.texture, headerSource, headerDest, Vector2{ 0, 0 }, 0.0f, WHITE);
+                
+                // Draw board centered in the remaining space below the header
+                float boardH = 620.0f * scale;
+                float boardY = headerHeightOnScreen + (GetScreenHeight() - headerHeightOnScreen - boardH) * 0.5f;
+                float boardX = (GetScreenWidth() - headerWidthOnScreen) * 0.5f;
+                
+                // Texture is Y-flipped, so board (bottom 620px of virtual screen) is Y = 0.0f to 620.0f, height is -620.0f
+                Rectangle boardSource = { 0.0f, 0.0f, 1080.0f, -620.0f };
+                Rectangle boardDest = { boardX, boardY, headerWidthOnScreen, boardH };
+                DrawTexturePro(target.texture, boardSource, boardDest, Vector2{ 0, 0 }, 0.0f, WHITE);
+            }
         EndDrawing();
     }
     
