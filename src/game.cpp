@@ -125,8 +125,8 @@ void Game::Load3DAssets() {
     // 1. Load a unit sphere mesh (radius 1.0f). We scale it during drawing to match the actual ball radius.
     ballModel = LoadModelFromMesh(GenMeshSphere(1.0f, 32, 32));
     
-    // Load system TTF font for high-quality ball numbers
-    Font ballFont = LoadFontEx("/usr/share/fonts/liberation/LiberationSans-Bold.ttf", 64, NULL, 0);
+    // Load font from local resources asset for high-quality ball numbers
+    Font ballFont = LoadFontEx("resources/LiberationSans-Bold.ttf", 64, NULL, 0);
     bool useDefaultFallback = (ballFont.texture.id == 0);
     
     // 2. Generate procedurally textured images for all 16 balls and load them as Texture2D maps
