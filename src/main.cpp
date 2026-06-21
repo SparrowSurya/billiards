@@ -6,8 +6,8 @@ int main(void) {
     const int virtualWidth = 1080;
     const int virtualHeight = 720;
     
-    // Configure MSAA and VSync, then initialize window in windowed mode
-    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
+    // Configure MSAA, VSync, and High-DPI, then initialize window in windowed mode
+    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT | FLAG_WINDOW_HIGHDPI);
     InitWindow(virtualWidth, virtualHeight, "Championship Billiards");
     SetTargetFPS(60);
     
@@ -21,21 +21,22 @@ int main(void) {
     while (!WindowShouldClose()) {
         // Toggle fullscreen using F5 key with aspect ratio preservation
         if (IsKeyPressed(KEY_F5)) {
-            if (IsWindowFullscreen()) {
-                ToggleFullscreen();
+            static bool isBorderless = false;
+            isBorderless = !isBorderless;
+            ToggleBorderlessWindowed();
+            if (!isBorderless) {
                 SetWindowSize(virtualWidth, virtualHeight);
-                // Center the window on the monitor
+                // Center the window on the monitor using logical coordinate matching
                 int monitor = GetCurrentMonitor();
+                Vector2 dpi = GetWindowScaleDPI();
+                float dpiScaleX = (dpi.x > 0.0f) ? dpi.x : 1.0f;
+                float dpiScaleY = (dpi.y > 0.0f) ? dpi.y : 1.0f;
+                int monitorWidthLogical = (int)((float)GetMonitorWidth(monitor) / dpiScaleX);
+                int monitorHeightLogical = (int)((float)GetMonitorHeight(monitor) / dpiScaleY);
                 SetWindowPosition(
-                    (GetMonitorWidth(monitor) - virtualWidth) / 2,
-                    (GetMonitorHeight(monitor) - virtualHeight) / 2
+                    (monitorWidthLogical - virtualWidth) / 2,
+                    (monitorHeightLogical - virtualHeight) / 2
                 );
-            } else {
-                int monitor = GetCurrentMonitor();
-                int monitorWidth = GetMonitorWidth(monitor);
-                int monitorHeight = GetMonitorHeight(monitor);
-                SetWindowSize(monitorWidth, monitorHeight);
-                ToggleFullscreen();
             }
         }
         
@@ -56,11 +57,11 @@ int main(void) {
             if (game.state == STATE_MAIN_MENU) {
                 ClearBackground(BLACK); // Black borders for main menu letterboxing/pillarboxing
                 
-                float scale = std::min((float)GetRenderWidth() / virtualWidth, (float)GetRenderHeight() / virtualHeight);
+                float scale = std::min((float)GetScreenWidth() / virtualWidth, (float)GetScreenHeight() / virtualHeight);
                 
                 Rectangle destRec = {
-                    (GetRenderWidth() - ((float)virtualWidth * scale)) * 0.5f,
-                    (GetRenderHeight() - ((float)virtualHeight * scale)) * 0.5f,
+                    (GetScreenWidth() - ((float)virtualWidth * scale)) * 0.5f,
+                    (GetScreenHeight() - ((float)virtualHeight * scale)) * 0.5f,
                     (float)virtualWidth * scale,
                     (float)virtualHeight * scale
                 };
@@ -73,16 +74,25 @@ int main(void) {
                 // Clear screen with the dark background slate color to avoid harsh black borders in gameplay
                 ClearBackground(Color{ 10, 15, 22, 255 });
                 
-                float scale = std::min((float)GetRenderWidth() / virtualWidth, (float)GetRenderHeight() / virtualHeight);
+                float scale;
+                bool isFullscreen = (GetScreenWidth() > virtualWidth || GetScreenHeight() > virtualHeight);
+                if (isFullscreen) {
+                    scale = std::min((float)GetScreenWidth() / virtualWidth, (float)GetScreenHeight() / 820.0f);
+                } else {
+                    scale = std::min((float)GetScreenWidth() / virtualWidth, (float)GetScreenHeight() / virtualHeight);
+                }
                 if (scale <= 0.0f) scale = 1.0f;
                 
                 float headerHeightOnScreen = 100.0f * scale;
+                float boardH = 620.0f * scale;
+                float boardY = headerHeightOnScreen + (GetScreenHeight() - headerHeightOnScreen - boardH) * 0.5f;
+                
                 float headerWidthOnScreen = 1080.0f * scale;
-                float headerX = (GetRenderWidth() - headerWidthOnScreen) * 0.5f;
+                float headerX = (GetScreenWidth() - headerWidthOnScreen) * 0.5f;
                 
                 // Draw header background spanning the whole screen width (no letterbox bars above the header)
-                DrawRectangle(0, 0, GetRenderWidth(), (int)headerHeightOnScreen, Color{ 14, 22, 34, 255 });
-                DrawLine(0, (int)headerHeightOnScreen, GetRenderWidth(), (int)headerHeightOnScreen, Color{ 36, 60, 96, 255 });
+                DrawRectangle(0, 0, GetScreenWidth(), (int)headerHeightOnScreen, Color{ 14, 22, 34, 255 });
+                DrawLine(0, (int)headerHeightOnScreen, GetScreenWidth(), (int)headerHeightOnScreen, Color{ 36, 60, 96, 255 });
                 
                 // Draw header texture content (top 100px of virtual screen) centered
                 // Texture is Y-flipped, so top 100px of texture is Y = 620.0f to 720.0f, height is -100.0f
@@ -91,9 +101,7 @@ int main(void) {
                 DrawTexturePro(target.texture, headerSource, headerDest, Vector2{ 0, 0 }, 0.0f, WHITE);
                 
                 // Draw board centered in the remaining space below the header
-                float boardH = 620.0f * scale;
-                float boardY = headerHeightOnScreen + (GetRenderHeight() - headerHeightOnScreen - boardH) * 0.5f;
-                float boardX = (GetRenderWidth() - headerWidthOnScreen) * 0.5f;
+                float boardX = (GetScreenWidth() - headerWidthOnScreen) * 0.5f;
                 
                 // Texture is Y-flipped, so board (bottom 620px of virtual screen) is Y = 0.0f to 620.0f, height is -620.0f
                 Rectangle boardSource = { 0.0f, 0.0f, 1080.0f, -620.0f };

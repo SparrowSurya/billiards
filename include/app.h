@@ -8,7 +8,13 @@ inline Vector2 GetScaledMousePosition(bool isMainMenu = true) {
     float screenWidth = (float)GetScreenWidth();
     float screenHeight = (float)GetScreenHeight();
     
-    float scale = std::min(screenWidth / virtualWidth, screenHeight / virtualHeight);
+    float scale;
+    bool isFullscreen = (screenWidth > 1080.0f || screenHeight > 720.0f);
+    if (isFullscreen && !isMainMenu) {
+        scale = std::min(screenWidth / virtualWidth, screenHeight / 820.0f);
+    } else {
+        scale = std::min(screenWidth / virtualWidth, screenHeight / virtualHeight);
+    }
     if (scale <= 0.0f) scale = 1.0f;
     
     Vector2 mouse = GetMousePosition();
