@@ -23,6 +23,7 @@ public:
     float pocketingScale;
     Vector2 targetPocket;
     bool isAnimatingPocket;
+    bool pocketedThisTurn;
     
     Quaternion orientation;
 

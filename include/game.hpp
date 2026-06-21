@@ -13,7 +13,19 @@ enum GameState {
 
 enum GameMode {
     MODE_8BALL,
+    MODE_SNOOKER,
     MODE_PRACTICE
+};
+
+enum SnookerTarget {
+    TARGET_RED,
+    TARGET_COLOR,
+    TARGET_YELLOW_SEQ,
+    TARGET_GREEN_SEQ,
+    TARGET_BROWN_SEQ,
+    TARGET_BLUE_SEQ,
+    TARGET_PINK_SEQ,
+    TARGET_BLACK_SEQ
 };
 
 class Game {
@@ -33,6 +45,13 @@ public:
     const char* popupMessage;
     float popupTimer; // Display text notifications for a few seconds
     
+    // Scoring and Snooker state
+    int score;
+    int highScore;
+    int comboStreak;
+    SnookerTarget snookerTarget;
+    int firstContactNumber;
+    
     // Audio
     Sound clackSound;
     Sound thudSound;
@@ -44,7 +63,7 @@ public:
     bool cueBallHitSomething;
     
     Camera3D camera;
-    Texture2D ballTextures[16];
+    Texture2D ballTextures[23];
     Texture2D shadowTex;
     Model ballModel;
     bool modelsLoaded;
@@ -56,6 +75,10 @@ public:
     void ResetGame();
     void Update(float dt);
     void Draw() const;
+    
+    // Snooker Helpers
+    Vector2 GetSnookerSpot(int ballNumber) const;
+    void SpotSnookerBall(Ball& b);
 
 private:
     void Load3DAssets();

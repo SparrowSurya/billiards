@@ -5,6 +5,13 @@
 static Color GetBallColor(int num) {
     if (num == 0) return WHITE;
     if (num == 8) return BLACK;
+    if (num == 16) return Color{ 210, 35, 40, 255 };  // Snooker Red
+    if (num == 17) return Color{ 235, 195, 30, 255 };  // Snooker Yellow
+    if (num == 18) return Color{ 20, 115, 60, 255 };   // Snooker Green
+    if (num == 19) return Color{ 120, 75, 45, 255 };   // Snooker Brown
+    if (num == 20) return Color{ 25, 75, 160, 255 };   // Snooker Blue
+    if (num == 21) return Color{ 235, 120, 160, 255 }; // Snooker Pink
+    if (num == 22) return Color{ 15, 15, 15, 255 };    // Snooker Black
     
     switch (num % 8) {
         case 1: return Color{ 235, 195, 30, 255 };  // Yellow
@@ -17,6 +24,7 @@ static Color GetBallColor(int num) {
         default: return WHITE;
     }
 }
+
 
 Ball::Ball(Vector2 pos, int num, float rad)
     : position(pos), velocity(Vector2Zero()), radius(rad), mass(1.0f), number(num) {
@@ -38,6 +46,7 @@ Ball::Ball(Vector2 pos, int num, float rad)
     pocketingScale = 1.0f;
     targetPocket = Vector2Zero();
     isAnimatingPocket = false;
+    pocketedThisTurn = false;
     orientation = QuaternionIdentity();
 }
 
@@ -49,6 +58,7 @@ void Ball::Reset(Vector2 pos) {
     pocketingScale = 1.0f;
     targetPocket = Vector2Zero();
     isAnimatingPocket = false;
+    pocketedThisTurn = false;
     orientation = QuaternionIdentity();
 }
 
@@ -74,6 +84,7 @@ void Ball::Update(float dt) {
             pocketingAlpha = 0.0f;
             isPocketed = true;
             isAnimatingPocket = false;
+            pocketedThisTurn = true;
         }
     } else {
         // Integrate position

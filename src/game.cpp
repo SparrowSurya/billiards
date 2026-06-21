@@ -84,6 +84,11 @@ Game::Game()
       gameOverMessage(""),
       popupMessage(""),
       popupTimer(0.0f),
+      score(0),
+      highScore(0),
+      comboStreak(1),
+      snookerTarget(TARGET_RED),
+      firstContactNumber(-1),
       audioInitialized(false),
       wasMoving(false),
       cueBallHitSomething(false),
@@ -129,17 +134,24 @@ void Game::Load3DAssets() {
     Font ballFont = LoadFontEx("resources/LiberationSans-Bold.ttf", 64, NULL, 0);
     bool useDefaultFallback = (ballFont.texture.id == 0);
     
-    // 2. Generate procedurally textured images for all 16 balls and load them as Texture2D maps
-    for (int i = 0; i < 16; ++i) {
+    // 2. Generate procedurally textured images for all 23 balls and load them as Texture2D maps
+    for (int i = 0; i < 23; ++i) {
         int w = 256;
         int h = 512;
         
         Color baseCol;
         if (i == 0) baseCol = Color{ 252, 250, 242, 255 }; // Cream Cue ball
         else if (i == 8) baseCol = Color{ 15, 15, 15, 255 }; // Deep Black 8-ball
+        else if (i == 16) baseCol = Color{ 210, 35, 40, 255 }; // Snooker Red
+        else if (i == 17) baseCol = Color{ 235, 195, 30, 255 }; // Snooker Yellow
+        else if (i == 18) baseCol = Color{ 20, 115, 60, 255 };  // Snooker Green
+        else if (i == 19) baseCol = Color{ 120, 75, 45, 255 };  // Snooker Brown
+        else if (i == 20) baseCol = Color{ 25, 75, 160, 255 };  // Snooker Blue
+        else if (i == 21) baseCol = Color{ 235, 120, 160, 255 }; // Snooker Pink
+        else if (i == 22) baseCol = Color{ 15, 15, 15, 255 }; // Snooker Black
         else {
             // Striped balls start with white base, solid balls use the colored base
-            if (i > 8) baseCol = WHITE;
+            if (i > 8 && i < 16) baseCol = WHITE;
             else {
                 switch (i) {
                     case 1: baseCol = Color{ 235, 195, 30, 255 }; break;  // Yellow
@@ -156,8 +168,8 @@ void Game::Load3DAssets() {
         
         Image img = GenImageColor(w, h, baseCol);
         
-        // Draw vertical colored stripe for striped balls (9 to 15)
-        if (i > 8) {
+        // Draw vertical colored stripe for striped pool balls (9 to 15)
+        if (i > 8 && i < 16) {
             Color stripeCol;
             switch (i - 8) {
                 case 1: stripeCol = Color{ 235, 195, 30, 255 }; break;  // Yellow
@@ -172,8 +184,8 @@ void Game::Load3DAssets() {
             ImageDrawRectangle(&img, w * 0.25f, 0, w * 0.5f, h, stripeCol);
         }
         
-        // Draw number plates (white circles) and the number text
-        if (i != 0) { // Cue ball does not have number plates
+        // Draw number plates (white circles) and the number text (only for pool balls 1 to 15)
+        if (i > 0 && i < 16) { // Cue ball and Snooker balls do not have number plates
             // Draw dual white circles centered in both hemispheres
             ImageDrawCircle(&img, w * 0.5f, h * 0.25f, 42, WHITE);
             ImageDrawCircle(&img, w * 0.5f, h * 0.75f, 42, WHITE);
@@ -249,7 +261,7 @@ void Game::Unload3DAssets() {
     if (modelsLoaded) {
         UnloadModel(ballModel);
         UnloadTexture(shadowTex);
-        for (int i = 0; i < 16; ++i) {
+        for (int i = 0; i < 23; ++i) {
             UnloadTexture(ballTextures[i]);
         }
         modelsLoaded = false;
@@ -260,46 +272,87 @@ void Game::SetupRack() {
     balls.clear();
     
     float ballRadius = 14.0f;
-    float startX = table.left + table.width * 0.72f;
     float centerY = table.top + table.height * 0.5f;
     
-    // Add cue ball (number 0) at the kitchen spot (25% table width)
-    balls.push_back(Ball({ table.left + table.width * 0.25f, centerY }, 0, ballRadius));
-    
-    // Snug fit multipliers: cos(30 deg) = 0.866
-    float rowSpacing = ballRadius * 1.732f * 0.98f;
-    float ballSpacing = ballRadius * 2.0f * 1.01f;
-    
-    // Predefined sequence of 15 balls to satisfy 8-ball rules:
-    // - 8-ball is in center (Row 2, index 1)
-    // - One back corner is solid (e.g. 4), other corner is striped (e.g. 15)
-    int ballNumbers[15] = {
-        1,       // Row 0
-        9, 2,    // Row 1
-        10, 8, 3,// Row 2 (8-ball in center)
-        11, 6, 12, 5, // Row 3
-        4, 13, 14, 7, 15 // Row 4 (Corner 4 solid, Corner 15 stripe)
-    };
-    
-    int idx = 0;
-    for (int row = 0; row < 5; ++row) {
-        float x = startX + row * rowSpacing;
-        for (int col = 0; col <= row; ++col) {
-            float y = centerY + (col - row / 2.0f) * ballSpacing;
-            balls.push_back(Ball({ x, y }, ballNumbers[idx++], ballRadius));
+    if (mode == MODE_SNOOKER) {
+        // Snooker setup:
+        // 1. Cue ball (0) inside D area (slightly to the right and above center baulk)
+        float baulkX = table.left + table.width * 0.25f;
+        balls.push_back(Ball({ table.left + table.width * 0.20f, centerY + 25.0f }, 0, ballRadius));
+        
+        // 2. Red balls: 15 balls with number = 16 (Red) in a triangle behind Pink
+        float pinkX = table.left + table.width * 0.74f; // Pink spot
+        float redStartX = pinkX + ballRadius * 2.0f + 2.0f; // Snug behind Pink
+        
+        float rowSpacing = ballRadius * 1.732f * 0.98f;
+        float ballSpacing = ballRadius * 2.0f * 1.01f;
+        
+        for (int row = 0; row < 5; ++row) {
+            float x = redStartX + row * rowSpacing;
+            for (int col = 0; col <= row; ++col) {
+                float y = centerY + (col - row / 2.0f) * ballSpacing;
+                balls.push_back(Ball({ x, y }, 16, ballRadius));
+            }
+        }
+        
+        // 3. Colored balls:
+        float D_radius = 85.0f;
+        balls.push_back(Ball({ baulkX, centerY + D_radius }, 17, ballRadius)); // Yellow (17)
+        balls.push_back(Ball({ baulkX, centerY - D_radius }, 18, ballRadius)); // Green (18)
+        balls.push_back(Ball({ baulkX, centerY }, 19, ballRadius));           // Brown (19)
+        balls.push_back(Ball({ table.left + table.width * 0.50f, centerY }, 20, ballRadius)); // Blue (20)
+        balls.push_back(Ball({ pinkX, centerY }, 21, ballRadius));            // Pink (21)
+        balls.push_back(Ball({ table.left + table.width * 0.92f, centerY }, 22, ballRadius)); // Black (22)
+        
+    } else {
+        // Pool setup (Triangle rack of 15 standard pool balls 1-15)
+        float startX = table.left + table.width * 0.72f;
+        
+        // Add cue ball (number 0) at the kitchen spot
+        balls.push_back(Ball({ table.left + table.width * 0.25f, centerY }, 0, ballRadius));
+        
+        float rowSpacing = ballRadius * 1.732f * 0.98f;
+        float ballSpacing = ballRadius * 2.0f * 1.01f;
+        
+        int ballNumbers[15] = {
+            1,       // Row 0
+            9, 2,    // Row 1
+            10, 8, 3,// Row 2 (8-ball in center)
+            11, 6, 12, 5, // Row 3
+            4, 13, 14, 7, 15 // Row 4 (Corner 4 solid, Corner 15 stripe)
+        };
+        
+        int idx = 0;
+        for (int row = 0; row < 5; ++row) {
+            float x = startX + row * rowSpacing;
+            for (int col = 0; col <= row; ++col) {
+                float y = centerY + (col - row / 2.0f) * ballSpacing;
+                balls.push_back(Ball({ x, y }, ballNumbers[idx++], ballRadius));
+            }
         }
     }
 }
 
 void Game::ResetGame() {
-    state = STATE_PLAYING;
+    state = (mode == MODE_SNOOKER) ? STATE_FOUL_PLACEMENT : STATE_PLAYING;
     shots = 0;
     fouls = 0;
     pocketedCount = 0;
     isVictory = false;
     wasMoving = false;
     cueBallHitSomething = false;
-    popupMessage = "Championship Pool Started";
+    firstContactNumber = -1;
+    score = 0;
+    comboStreak = 1;
+    snookerTarget = TARGET_RED;
+    
+    if (mode == MODE_SNOOKER) {
+        popupMessage = "Snooker Mode Started";
+    } else if (mode == MODE_8BALL) {
+        popupMessage = "8-Ball Mode Started";
+    } else {
+        popupMessage = "Sandbox Mode Started";
+    }
     popupTimer = 2.0f;
     
     // Pixel-perfect fixed overhead 3D Orthographic camera
@@ -399,6 +452,9 @@ void Game::HandlePhysics(float dt) {
                         // Track if cue ball (balls[0]) hit any object ball
                         if (i == 0 || j == 0) {
                             cueBallHitSomething = true;
+                            if (firstContactNumber == -1) {
+                                firstContactNumber = (i == 0) ? balls[j].number : balls[i].number;
+                            }
                         }
                         
                         // Play hit sound (only on first iteration to avoid duplicates)
@@ -436,6 +492,29 @@ void Game::HandlePhysics(float dt) {
     }
 }
 
+static int GetSnookerBallValue(int num) {
+    if (num == 16) return 1; // Red
+    if (num == 17) return 2; // Yellow
+    if (num == 18) return 3; // Green
+    if (num == 19) return 4; // Brown
+    if (num == 20) return 5; // Blue
+    if (num == 21) return 6; // Pink
+    if (num == 22) return 7; // Black
+    return 0;
+}
+
+static int GetSnookerTargetBallNumber(SnookerTarget target) {
+    switch (target) {
+        case TARGET_YELLOW_SEQ: return 17;
+        case TARGET_GREEN_SEQ:  return 18;
+        case TARGET_BROWN_SEQ:  return 19;
+        case TARGET_BLUE_SEQ:   return 20;
+        case TARGET_PINK_SEQ:   return 21;
+        case TARGET_BLACK_SEQ:  return 22;
+        default: return -1;
+    }
+}
+
 void Game::CheckTurnEnding() {
     // 1. Evaluate Cue Ball Scratch
     bool scratch = balls[0].isPocketed;
@@ -452,6 +531,267 @@ void Game::CheckTurnEnding() {
         }
     }
     
+    if (mode == MODE_SNOOKER) {
+        auto countRemainingReds = [this]() {
+            int count = 0;
+            for (const auto& b : balls) {
+                if (b.number == 16 && !b.isPocketed) {
+                    count++;
+                }
+            }
+            return count;
+        };
+
+        // 1. Classify pocketed balls
+        int redsPocketed = 0;
+        int colorsPocketed = 0;
+        std::vector<int> pocketedColorNums;
+        for (auto& b : balls) {
+            if (b.pocketedThisTurn) {
+                if (b.number == 16) {
+                    redsPocketed++;
+                } else if (b.number >= 17 && b.number <= 22) {
+                    colorsPocketed++;
+                    pocketedColorNums.push_back(b.number);
+                }
+            }
+        }
+        
+        // 2. Identify sequential target ball number (if sequential)
+        int seqTargetBallNum = -1;
+        if (snookerTarget >= TARGET_YELLOW_SEQ && snookerTarget <= TARGET_BLACK_SEQ) {
+            seqTargetBallNum = GetSnookerTargetBallNumber(snookerTarget);
+        }
+        
+        // 3. Determine if a foul occurred
+        bool foulOccurred = false;
+        const char* foulReason = nullptr;
+        
+        if (scratch) {
+            foulOccurred = true;
+            foulReason = "Scratch! Cue ball pocketed.";
+        } else if (firstContactNumber == -1) {
+            foulOccurred = true;
+            foulReason = "Cue ball missed all balls.";
+        } else {
+            // Check first contact
+            if (snookerTarget == TARGET_RED) {
+                if (firstContactNumber != 16) {
+                    foulOccurred = true;
+                    foulReason = "Hit a color first (targeting RED).";
+                }
+            } else if (snookerTarget == TARGET_COLOR) {
+                if (firstContactNumber < 17 || firstContactNumber > 22) {
+                    foulOccurred = true;
+                    foulReason = "Hit a red first (targeting COLOR).";
+                }
+            } else {
+                // Sequential colors
+                if (firstContactNumber != seqTargetBallNum) {
+                    foulOccurred = true;
+                    switch (seqTargetBallNum) {
+                        case 17: foulReason = "Hit wrong ball first (targeting YELLOW)."; break;
+                        case 18: foulReason = "Hit wrong ball first (targeting GREEN)."; break;
+                        case 19: foulReason = "Hit wrong ball first (targeting BROWN)."; break;
+                        case 20: foulReason = "Hit wrong ball first (targeting BLUE)."; break;
+                        case 21: foulReason = "Hit wrong ball first (targeting PINK)."; break;
+                        case 22: foulReason = "Hit wrong ball first (targeting BLACK)."; break;
+                    }
+                }
+            }
+            
+            // Check pocketed balls if not already a foul
+            if (!foulOccurred) {
+                if (snookerTarget == TARGET_RED) {
+                    if (colorsPocketed > 0) {
+                        foulOccurred = true;
+                        foulReason = "Pocketed a color ball (targeting RED).";
+                    }
+                } else if (snookerTarget == TARGET_COLOR) {
+                    if (redsPocketed > 0) {
+                        foulOccurred = true;
+                        foulReason = "Pocketed a red ball (targeting COLOR).";
+                    } else if (colorsPocketed > 1) {
+                        foulOccurred = true;
+                        foulReason = "Pocketed multiple colors.";
+                    } else if (colorsPocketed == 1 && pocketedColorNums[0] != firstContactNumber) {
+                        foulOccurred = true;
+                        foulReason = "Pocketed color other than first contacted.";
+                    }
+                } else {
+                    // Sequential colors
+                    if (redsPocketed > 0) {
+                        foulOccurred = true;
+                        foulReason = "Pocketed a red ball.";
+                    } else if (colorsPocketed > 1) {
+                        foulOccurred = true;
+                        foulReason = "Pocketed multiple balls.";
+                    } else if (colorsPocketed == 1 && pocketedColorNums[0] != seqTargetBallNum) {
+                        foulOccurred = true;
+                        foulReason = "Pocketed wrong ball.";
+                    }
+                }
+            }
+        }
+        
+        // 4. Score and target transitions
+        if (foulOccurred) {
+            // Calculate penalty: max of 4, target ball value, hit ball value, pocketed ball values
+            int penalty = 4;
+            int targetVal = 1;
+            if (snookerTarget == TARGET_COLOR) {
+                int hitVal = GetSnookerBallValue(firstContactNumber);
+                if (hitVal > targetVal) targetVal = hitVal;
+            } else if (snookerTarget >= TARGET_YELLOW_SEQ && snookerTarget <= TARGET_BLACK_SEQ) {
+                targetVal = GetSnookerBallValue(seqTargetBallNum);
+            }
+            if (targetVal > penalty) penalty = targetVal;
+            
+            int hitVal = GetSnookerBallValue(firstContactNumber);
+            if (hitVal > penalty) penalty = hitVal;
+            
+            for (int num : pocketedColorNums) {
+                int pVal = GetSnookerBallValue(num);
+                if (pVal > penalty) penalty = pVal;
+            }
+            
+            score -= penalty;
+            fouls++;
+            comboStreak = 1;
+            
+            // Spot back pocketed color balls
+            for (auto& b : balls) {
+                if (b.number >= 17 && b.number <= 22 && b.pocketedThisTurn) {
+                    SpotSnookerBall(b);
+                }
+            }
+            
+            // Reset cue ball if pocketed
+            if (scratch) {
+                state = STATE_FOUL_PLACEMENT;
+                balls[0].Reset({ table.left + table.width * 0.20f, table.top + table.height * 0.5f + 25.0f });
+            }
+            
+            // Apply target transitions after foul
+            if (countRemainingReds() == 0) {
+                if (snookerTarget == TARGET_RED || snookerTarget == TARGET_COLOR) {
+                    snookerTarget = TARGET_YELLOW_SEQ;
+                }
+            } else {
+                if (snookerTarget == TARGET_COLOR) {
+                    snookerTarget = TARGET_RED;
+                }
+            }
+            
+            // Setup popup alert
+            static char popupBuf[128];
+            sprintf(popupBuf, "FOUL: %s Penalty -%d. Streak reset.", foulReason, penalty);
+            popupMessage = popupBuf;
+            popupTimer = 3.0f;
+            
+        } else {
+            // Successful turn evaluation
+            bool pocketedAnyTarget = false;
+            int pointsEarned = 0;
+            
+            if (snookerTarget == TARGET_RED) {
+                if (redsPocketed > 0) {
+                    pocketedAnyTarget = true;
+                    pointsEarned = redsPocketed * 1 * comboStreak;
+                    score += pointsEarned;
+                    comboStreak++;
+                    snookerTarget = TARGET_COLOR;
+                }
+            } else if (snookerTarget == TARGET_COLOR) {
+                if (colorsPocketed == 1) {
+                    pocketedAnyTarget = true;
+                    int colorNum = pocketedColorNums[0];
+                    pointsEarned = GetSnookerBallValue(colorNum) * comboStreak;
+                    score += pointsEarned;
+                    comboStreak++;
+                    
+                    // Spot back the pocketed color ball
+                    for (auto& b : balls) {
+                        if (b.number == colorNum && b.pocketedThisTurn) {
+                            SpotSnookerBall(b);
+                            break;
+                        }
+                    }
+                    
+                    if (countRemainingReds() == 0) {
+                        snookerTarget = TARGET_YELLOW_SEQ;
+                    } else {
+                        snookerTarget = TARGET_RED;
+                    }
+                }
+            } else {
+                // Sequential color targets
+                if (colorsPocketed == 1 && pocketedColorNums[0] == seqTargetBallNum) {
+                    pocketedAnyTarget = true;
+                    pointsEarned = GetSnookerBallValue(seqTargetBallNum) * comboStreak;
+                    score += pointsEarned;
+                    comboStreak++;
+                    
+                    // Ball remains pocketed (do not spot back)
+                    // Advance sequence target
+                    if (snookerTarget == TARGET_YELLOW_SEQ) snookerTarget = TARGET_GREEN_SEQ;
+                    else if (snookerTarget == TARGET_GREEN_SEQ) snookerTarget = TARGET_BROWN_SEQ;
+                    else if (snookerTarget == TARGET_BROWN_SEQ) snookerTarget = TARGET_BLUE_SEQ;
+                    else if (snookerTarget == TARGET_BLUE_SEQ) snookerTarget = TARGET_PINK_SEQ;
+                    else if (snookerTarget == TARGET_PINK_SEQ) snookerTarget = TARGET_BLACK_SEQ;
+                    else if (snookerTarget == TARGET_BLACK_SEQ) {
+                        // Game Over: Clear all balls!
+                        state = STATE_GAMEOVER;
+                        isVictory = true;
+                        gameOverMessage = "VICTORY: Snooker Table Cleared!";
+                    }
+                }
+            }
+            
+            if (pocketedAnyTarget) {
+                if (score > highScore) {
+                    highScore = score;
+                }
+                
+                static char popupBuf[128];
+                if (state == STATE_GAMEOVER) {
+                    sprintf(popupBuf, "Final Color Sunk! +%d pts", pointsEarned);
+                } else {
+                    if (comboStreak > 2) {
+                        sprintf(popupBuf, "+%d pts (Streak x%d!)", pointsEarned, comboStreak - 1);
+                    } else {
+                        sprintf(popupBuf, "+%d pts", pointsEarned);
+                    }
+                }
+                popupMessage = popupBuf;
+                popupTimer = 2.0f;
+            } else {
+                // Safety shot: pocketed nothing.
+                comboStreak = 1;
+                
+                // If targeting color (after pocketing a red) but pocketed nothing, transition back to RED.
+                if (snookerTarget == TARGET_COLOR) {
+                    if (countRemainingReds() == 0) {
+                        snookerTarget = TARGET_YELLOW_SEQ;
+                    } else {
+                        snookerTarget = TARGET_RED;
+                    }
+                } else if (snookerTarget == TARGET_RED && countRemainingReds() == 0) {
+                    snookerTarget = TARGET_YELLOW_SEQ;
+                }
+            }
+        }
+        
+        // Count pocketed object balls for display
+        int count = 0;
+        for (const auto& b : balls) {
+            if (b.number != 0 && b.isPocketed) count++;
+        }
+        pocketedCount = count;
+        
+        return;
+    }
+
     // Count total pocketed object balls
     int count = 0;
     for (const auto& b : balls) {
@@ -523,6 +863,10 @@ void Game::FireCueStick() {
     balls[0].velocity = Vector2Scale(aimDir, force);
     shots++;
     cueBallHitSomething = false;
+    firstContactNumber = -1;
+    for (auto& b : balls) {
+        b.pocketedThisTurn = false;
+    }
     cue.isVisible = false;
     
     if (audioInitialized) {
@@ -547,7 +891,13 @@ void Game::Update(float dt) {
             return;
         }
         if (CheckCollisionPointRec(mouse, toggleBtn)) {
-            mode = (mode == MODE_8BALL) ? MODE_PRACTICE : MODE_8BALL;
+            if (mode == MODE_8BALL) {
+                mode = MODE_SNOOKER;
+            } else if (mode == MODE_SNOOKER) {
+                mode = MODE_PRACTICE;
+            } else {
+                mode = MODE_8BALL;
+            }
             ResetGame();
             return;
         }
@@ -595,9 +945,30 @@ void Game::Update(float dt) {
         float r = balls[0].radius;
         Vector2 pos = mouse;
         
-        // Clamp to felt boundaries
-        pos.x = std::max(table.left + r, std::min(pos.x, table.right - r));
-        pos.y = std::max(table.top + r, std::min(pos.y, table.bottom - r));
+        if (mode == MODE_SNOOKER) {
+            // Snooker: cue ball in hand must be placed inside or on the D.
+            // D is centered at (baulkX, centerY) with radius D_radius.
+            // In Snooker, the D is the semi-circle behind/to the left of the baulk line (x <= baulkX).
+            float baulkX = table.left + table.width * 0.25f;
+            float centerY = table.top + table.height * 0.5f;
+            float D_radius = 85.0f;
+            
+            if (pos.x > baulkX) pos.x = baulkX;
+            
+            Vector2 centerD = { baulkX, centerY };
+            float dist = Vector2Distance(pos, centerD);
+            if (dist > D_radius) {
+                Vector2 dir = Vector2Normalize(Vector2Subtract(pos, centerD));
+                pos = Vector2Add(centerD, Vector2Scale(dir, D_radius));
+            }
+            // Clamp to table limits just in case
+            pos.x = std::max(table.left + r, std::min(pos.x, table.right - r));
+            pos.y = std::max(table.top + r, std::min(pos.y, table.bottom - r));
+        } else {
+            // Clamp to felt boundaries
+            pos.x = std::max(table.left + r, std::min(pos.x, table.right - r));
+            pos.y = std::max(table.top + r, std::min(pos.y, table.bottom - r));
+        }
         
         // Update visual position of cue ball
         balls[0].position = pos;
@@ -625,7 +996,7 @@ void Game::Update(float dt) {
 void Game::Draw() const {
     // 1. Draw 2D felt, cushions, and rails
     ClearBackground(Color{ 10, 15, 22, 255 });
-    table.Draw();
+    table.Draw(mode == MODE_SNOOKER);
     
     // 2. Draw 3D World (Balls & Cue Stick) using fixed Orthographic Camera
     BeginMode3D(camera);
@@ -836,55 +1207,127 @@ void Game::Draw() const {
     // Header texts
     DrawText("CHAMPIONSHIP BILLIARDS", 30, 20, 22, Color{ 230, 240, 255, 255 });
     
-    const char* modeText = (mode == MODE_8BALL) ? "SOLO 8-BALL PRACTICE" : "FREE PLAY SANDBOX";
+    const char* modeText = "FREE PLAY SANDBOX";
+    if (mode == MODE_8BALL) modeText = "SOLO 8-BALL PRACTICE";
+    else if (mode == MODE_SNOOKER) modeText = "OFFICIAL SNOOKER MODE";
     DrawText(modeText, 30, 48, 11, Color{ 120, 150, 185, 255 });
     
-    // Remaining Active Balls Tray (15 little dots in HUD)
+    // Remaining Active Balls Tray (HUD)
     float trayStartX = 30.0f;
     float trayY = 78.0f;
-    DrawText("Remaining Balls:", trayStartX, trayY - 14.0f, 9, Color{ 100, 120, 145, 255 });
-    for (int i = 1; i <= 15; ++i) {
-        float ballX = trayStartX + (i - 1) * 16.0f;
+    if (mode == MODE_SNOOKER) {
+        DrawText("Remaining Balls:", trayStartX, trayY - 14.0f, 9, Color{ 100, 120, 145, 255 });
         
-        // Find if ball is pocketed
-        bool pocketed = true;
-        Color col = WHITE;
-        for (const auto& b : balls) {
-            if (b.number == i) {
-                pocketed = b.isPocketed;
-                col = b.color;
-                break;
+        auto countRemainingReds = [this]() {
+            int count = 0;
+            for (const auto& b : balls) {
+                if (b.number == 16 && !b.isPocketed) {
+                    count++;
+                }
             }
+            return count;
+        };
+        
+        int remainingReds = countRemainingReds();
+        // Draw 15 Red ball indicators
+        for (int i = 0; i < 15; ++i) {
+            float ballX = trayStartX + i * 14.0f;
+            Color col = (i < remainingReds) ? Color{ 210, 35, 40, 255 } : Color{ 30, 42, 54, 255 };
+            DrawCircle(ballX, trayY, 5.0f, col);
         }
         
-        if (pocketed) {
-            DrawCircle(ballX, trayY, 5.0f, Color{ 30, 42, 54, 255 });
-        } else {
-            DrawCircle(ballX, trayY, 5.0f, col);
-            if (i > 8) { // Stripe inner white core
-                DrawCircle(ballX, trayY, 1.8f, WHITE);
+        // Draw 6 Color ball indicators
+        float colorStartX = trayStartX + 15 * 14.0f + 10.0f;
+        int colorNums[] = { 17, 18, 19, 20, 21, 22 };
+        for (int i = 0; i < 6; ++i) {
+            float ballX = colorStartX + i * 14.0f;
+            int num = colorNums[i];
+            
+            // Check if this color ball is pocketed
+            bool pocketed = true;
+            Color ballCol = WHITE;
+            for (const auto& b : balls) {
+                if (b.number == num) {
+                    pocketed = b.isPocketed;
+                    ballCol = b.color;
+                    break;
+                }
+            }
+            
+            Color drawCol = pocketed ? Color{ 30, 42, 54, 255 } : ballCol;
+            DrawCircle(ballX, trayY, 5.0f, drawCol);
+        }
+    } else {
+        DrawText("Remaining Balls:", trayStartX, trayY - 14.0f, 9, Color{ 100, 120, 145, 255 });
+        for (int i = 1; i <= 15; ++i) {
+            float ballX = trayStartX + (i - 1) * 16.0f;
+            
+            // Find if ball is pocketed
+            bool pocketed = true;
+            Color col = WHITE;
+            for (const auto& b : balls) {
+                if (b.number == i) {
+                    pocketed = b.isPocketed;
+                    col = b.color;
+                    break;
+                }
+            }
+            
+            if (pocketed) {
+                DrawCircle(ballX, trayY, 5.0f, Color{ 30, 42, 54, 255 });
+            } else {
+                DrawCircle(ballX, trayY, 5.0f, col);
+                if (i > 8) { // Stripe inner white core
+                    DrawCircle(ballX, trayY, 1.8f, WHITE);
+                }
             }
         }
     }
     
     // Scoreboard stats (Center of HUD)
-    int statsX = 400;
-    DrawText("SHOTS", statsX, 22, 10, Color{ 100, 120, 145, 255 });
+    int statsCol1 = 390;
+    int statsCol2 = 470;
+    int statsCol3 = 550;
+    int statsCol4 = 630;
+    int statsCol5 = 710;
+    
+    // 1. SHOTS
+    DrawText("SHOTS", statsCol1, 22, 10, Color{ 100, 120, 145, 255 });
     char shotStr[10];
     sprintf(shotStr, "%02d", shots);
-    DrawText(shotStr, statsX, 36, 26, Color{ 230, 240, 255, 255 });
+    DrawText(shotStr, statsCol1, 36, 26, Color{ 230, 240, 255, 255 });
     
-    int statsX2 = 500;
-    DrawText("FOULS", statsX2, 22, 10, Color{ 100, 120, 145, 255 });
+    // 2. FOULS
+    DrawText("FOULS", statsCol2, 22, 10, Color{ 100, 120, 145, 255 });
     char foulStr[10];
     sprintf(foulStr, "%02d", fouls);
-    DrawText(foulStr, statsX2, 36, 26, (fouls > 0) ? Color{ 230, 100, 100, 255 } : Color{ 230, 240, 255, 255 });
+    DrawText(foulStr, statsCol2, 36, 26, (fouls > 0) ? Color{ 230, 100, 100, 255 } : Color{ 230, 240, 255, 255 });
     
-    int statsX3 = 600;
-    DrawText("SUNK", statsX3, 22, 10, Color{ 100, 120, 145, 255 });
-    char sunkStr[10];
-    sprintf(sunkStr, "%02d/15", pocketedCount);
-    DrawText(sunkStr, statsX3, 36, 26, Color{ 110, 210, 130, 255 });
+    if (mode == MODE_SNOOKER) {
+        // 3. SCORE
+        DrawText("SCORE", statsCol3, 22, 10, Color{ 100, 120, 145, 255 });
+        char scoreStr[16];
+        sprintf(scoreStr, "%d", score);
+        DrawText(scoreStr, statsCol3, 36, 26, Color{ 110, 210, 130, 255 });
+        
+        // 4. STREAK
+        DrawText("STREAK", statsCol4, 22, 10, Color{ 100, 120, 145, 255 });
+        char streakStr[10];
+        sprintf(streakStr, "x%d", comboStreak);
+        DrawText(streakStr, statsCol4, 36, 26, (comboStreak > 1) ? Color{ 235, 195, 30, 255 } : Color{ 230, 240, 255, 255 });
+        
+        // 5. BEST
+        DrawText("BEST", statsCol5, 22, 10, Color{ 100, 120, 145, 255 });
+        char bestStr[16];
+        sprintf(bestStr, "%d", highScore);
+        DrawText(bestStr, statsCol5, 36, 26, Color{ 160, 185, 215, 255 });
+    } else {
+        // 3. SUNK (for 8-Ball and Sandbox)
+        DrawText("SUNK", statsCol3, 22, 10, Color{ 100, 120, 145, 255 });
+        char sunkStr[10];
+        sprintf(sunkStr, "%02d/15", pocketedCount);
+        DrawText(sunkStr, statsCol3, 36, 26, Color{ 110, 210, 130, 255 });
+    }
     
     // Draw Buttons
     Vector2 mouse = GetScaledMousePosition();
@@ -896,7 +1339,12 @@ void Game::Draw() const {
     
     DrawRectangleRounded(toggleBtn, 0.22f, 4, hoverToggle ? Color{ 36, 60, 96, 255 } : Color{ 22, 36, 56, 255 });
     DrawRectangleRoundedLines(toggleBtn, 0.22f, 4, Color{ 48, 80, 128, 255 });
-    DrawText((mode == MODE_8BALL) ? "8-BALL MODE" : "SANDBOX", 815, 42, 11, Color{ 210, 230, 255, 255 });
+    
+    const char* toggleBtnLabel = "SANDBOX";
+    if (mode == MODE_8BALL) toggleBtnLabel = "8-BALL MODE";
+    else if (mode == MODE_SNOOKER) toggleBtnLabel = "SNOOKER MODE";
+    int labelW = MeasureText(toggleBtnLabel, 11);
+    DrawText(toggleBtnLabel, toggleBtn.x + (toggleBtn.width - labelW) / 2, 42, 11, Color{ 210, 230, 255, 255 });
     
     DrawRectangleRounded(restartBtn, 0.22f, 4, hoverRestart ? Color{ 36, 60, 96, 255 } : Color{ 22, 36, 56, 255 });
     DrawRectangleRoundedLines(restartBtn, 0.22f, 4, Color{ 48, 80, 128, 255 });
@@ -926,12 +1374,61 @@ void Game::Draw() const {
         }
     }
     
-    // 7. Placement Instructions overlay
+    // 7. Target overlay / Placement Instructions overlay
     if (state == STATE_FOUL_PLACEMENT) {
-        const char* inst = "FOUL PLACEMENT: Drag & Left-Click to place Cue Ball anywhere on felt (cannot overlap balls)";
+        const char* inst = "";
+        if (mode == MODE_SNOOKER) {
+            inst = (shots == 0 && fouls == 0)
+                ? "BALL IN HAND: Drag & Left-Click to place Cue Ball within the D (cannot overlap balls)"
+                : "FOUL PLACEMENT: Drag & Left-Click to place Cue Ball within the D (cannot overlap balls)";
+        } else {
+            inst = "FOUL PLACEMENT: Drag & Left-Click to place Cue Ball anywhere on felt (cannot overlap balls)";
+        }
         int w = MeasureText(inst, 12);
         DrawRectangleRounded(Rectangle{ 540.0f - w / 2.0f - 15.0f, table.bottom + 22.0f, w + 30.0f, 24.0f }, 0.25f, 4, Color{ 14, 22, 34, 220 });
+        DrawRectangleRoundedLines(Rectangle{ 540.0f - w / 2.0f - 15.0f, table.bottom + 22.0f, w + 30.0f, 24.0f }, 0.25f, 4, Color{ 48, 80, 128, 150 });
         DrawText(inst, 540 - w / 2, table.bottom + 28, 12, Color{ 235, 195, 30, 255 });
+    } else if (mode == MODE_SNOOKER && state == STATE_PLAYING && !wasMoving) {
+        const char* targetStr = "Target: RED";
+        Color targetColor = Color{ 210, 35, 40, 255 }; // red
+        switch (snookerTarget) {
+            case TARGET_RED:
+                targetStr = "Target: RED (1 pt)";
+                targetColor = Color{ 210, 35, 40, 255 };
+                break;
+            case TARGET_COLOR:
+                targetStr = "Target: ANY COLOR (Yellow-2, Green-3, Brown-4, Blue-5, Pink-6, Black-7)";
+                targetColor = Color{ 235, 195, 30, 255 };
+                break;
+            case TARGET_YELLOW_SEQ:
+                targetStr = "Target: YELLOW (2 pts)";
+                targetColor = Color{ 235, 195, 30, 255 };
+                break;
+            case TARGET_GREEN_SEQ:
+                targetStr = "Target: GREEN (3 pts)";
+                targetColor = Color{ 20, 115, 60, 255 };
+                break;
+            case TARGET_BROWN_SEQ:
+                targetStr = "Target: BROWN (4 pts)";
+                targetColor = Color{ 150, 100, 65, 255 };
+                break;
+            case TARGET_BLUE_SEQ:
+                targetStr = "Target: BLUE (5 pts)";
+                targetColor = Color{ 40, 120, 230, 255 };
+                break;
+            case TARGET_PINK_SEQ:
+                targetStr = "Target: PINK (6 pts)";
+                targetColor = Color{ 235, 120, 160, 255 };
+                break;
+            case TARGET_BLACK_SEQ:
+                targetStr = "Target: BLACK (7 pts)";
+                targetColor = Color{ 160, 160, 160, 255 }; // light grey for readability
+                break;
+        }
+        int w = MeasureText(targetStr, 12);
+        DrawRectangleRounded(Rectangle{ 540.0f - w / 2.0f - 15.0f, table.bottom + 22.0f, w + 30.0f, 24.0f }, 0.25f, 4, Color{ 14, 22, 34, 220 });
+        DrawRectangleRoundedLines(Rectangle{ 540.0f - w / 2.0f - 15.0f, table.bottom + 22.0f, w + 30.0f, 24.0f }, 0.25f, 4, Color{ 48, 80, 128, 150 });
+        DrawText(targetStr, 540 - w / 2, table.bottom + 28, 12, targetColor);
     }
     
     // 8. Popup message overlays
@@ -958,8 +1455,12 @@ void Game::Draw() const {
         int w1 = MeasureText(gameOverMessage, 28);
         DrawText(gameOverMessage, 540 - w1 / 2, 310, 28, textCol);
         
-        char statsSummary[64];
-        sprintf(statsSummary, "Shots: %d  |  Fouls: %d", shots, fouls);
+        char statsSummary[128];
+        if (mode == MODE_SNOOKER) {
+            sprintf(statsSummary, "Score: %d  |  Shots: %d  |  Fouls: %d", score, shots, fouls);
+        } else {
+            sprintf(statsSummary, "Shots: %d  |  Fouls: %d", shots, fouls);
+        }
         int w2 = MeasureText(statsSummary, 16);
         DrawText(statsSummary, 540 - w2 / 2, 360, 16, Color{ 160, 185, 215, 255 });
         
@@ -967,4 +1468,93 @@ void Game::Draw() const {
         int w3 = MeasureText(subInst, 12);
         DrawText(subInst, 540 - w3 / 2, 400, 12, Color{ 110, 130, 155, 255 });
     }
+}
+
+Vector2 Game::GetSnookerSpot(int ballNumber) const {
+    float centerY = table.top + table.height * 0.5f;
+    float baulkX = table.left + table.width * 0.25f;
+    float D_radius = 85.0f;
+    float pinkX = table.left + table.width * 0.74f;
+    
+    switch (ballNumber) {
+        case 17: return Vector2{ baulkX, centerY + D_radius }; // Yellow
+        case 18: return Vector2{ baulkX, centerY - D_radius }; // Green
+        case 19: return Vector2{ baulkX, centerY };           // Brown
+        case 20: return Vector2{ table.left + table.width * 0.50f, centerY }; // Blue
+        case 21: return Vector2{ pinkX, centerY };            // Pink
+        case 22: return Vector2{ table.left + table.width * 0.92f, centerY }; // Black
+        case 0:  return Vector2{ table.left + table.width * 0.20f, centerY + 25.0f }; // Cue Ball (default)
+        default: return Vector2{ baulkX, centerY };
+    }
+}
+
+void Game::SpotSnookerBall(Ball& b) {
+    Vector2 spot = GetSnookerSpot(b.number);
+    bool occupied = true;
+    float shift = 0.0f;
+    
+    int fallbackSpots[] = { 22, 21, 20, 19, 18, 17 };
+    
+    // 1. Try home spot
+    bool homeFree = true;
+    for (const auto& other : balls) {
+        if (&other != &b && !other.isPocketed && Vector2Distance(spot, other.position) < b.radius * 1.95f) {
+            homeFree = false;
+            break;
+        }
+    }
+    
+    if (homeFree) {
+        b.Reset(spot);
+        return;
+    }
+    
+    // 2. Try other spots in descending order of color value
+    for (int spotNum : fallbackSpots) {
+        if (spotNum == b.number) continue;
+        Vector2 altSpot = GetSnookerSpot(spotNum);
+        bool altFree = true;
+        for (const auto& other : balls) {
+            if (&other != &b && !other.isPocketed && Vector2Distance(altSpot, other.position) < b.radius * 1.95f) {
+                altFree = false;
+                break;
+            }
+        }
+        if (altFree) {
+            b.Reset(altSpot);
+            return;
+        }
+    }
+    
+    // 3. Shifting horizontally along centerline if all spots are occupied
+    while (occupied) {
+        Vector2 candidate = spot;
+        candidate.x += shift;
+        
+        bool overlap = false;
+        if (candidate.x < table.left + b.radius || candidate.x > table.right - b.radius) {
+            overlap = true; 
+        } else {
+            for (const auto& other : balls) {
+                if (&other != &b && !other.isPocketed && Vector2Distance(candidate, other.position) < b.radius * 1.95f) {
+                    overlap = true;
+                    break;
+                }
+            }
+        }
+        
+        if (!overlap) {
+            spot = candidate;
+            occupied = false;
+        } else {
+            // Alternating shift: +2*radius, -2*radius, +4*radius, -4*radius...
+            if (shift >= 0.0f) {
+                shift = -(shift + b.radius * 2.05f);
+            } else {
+                shift = -shift;
+            }
+        }
+    }
+    
+    b.Reset(spot);
 }

@@ -26,5 +26,5 @@ public:
     std::vector<Pocket> pockets;
 
     Table(float centerX, float centerY, float w, float h, float pocketRad);
-    void Draw() const;
+    void Draw(bool drawSnookerD = false) const;
 };

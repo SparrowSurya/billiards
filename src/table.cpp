@@ -39,7 +39,7 @@ Table::Table(float centerX, float centerY, float w, float h, float pocketRad)
     cushions.push_back(CushionSegment{ { right, top + gapCorner }, { right, bottom - gapCorner } });
 }
 
-void Table::Draw() const {
+void Table::Draw(bool drawSnookerD) const {
     // 1. Mahogany Wood Frame
     Color frameColor = Color{ 48, 24, 12, 255 };      // Mahogany dark brown
     Color frameShadow = Color{ 25, 12, 6, 255 };      // Darker edge
@@ -57,6 +57,21 @@ void Table::Draw() const {
     // 2. Table Felt (Royal Slate Blue)
     Color feltColor = Color{ 26, 42, 64, 255 }; // Velvet indigo shade
     DrawRectangle(left, top, width, height, feltColor);
+    
+    // Draw Snooker D & Baulk Line visually on the felt
+    if (drawSnookerD) {
+        float baulkX = left + width * 0.25f;
+        float centerY = (top + bottom) / 2.0f;
+        float D_radius = 85.0f;
+        
+        Color markingColor = Color{ 255, 255, 255, 30 }; // Soft, semi-transparent white
+        
+        // Baulk line
+        DrawLineV(Vector2{ baulkX, top }, Vector2{ baulkX, bottom }, markingColor);
+        
+        // D semi-circle (on the left side, from 90 to 270 degrees)
+        DrawCircleSectorLines(Vector2{ baulkX, centerY }, D_radius, 90.0f, 270.0f, 32, markingColor);
+    }
     
     // Draw table diamonds (sight markers) on the rails
     Color diamondColor = Color{ 210, 210, 210, 180 }; // Soft silver
