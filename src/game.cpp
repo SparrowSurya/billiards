@@ -414,7 +414,7 @@ void Game::HandlePhysics(float dt) {
         
         // 3. Iterative Constraint Resolution (4 iterations for snug packed balls distribution)
         for (int iter = 0; iter < 4; ++iter) {
-            // 3.1 Cushion Collisions (Wall bounces)
+            // 3.1 Cushion Collisions (Wall bounces with tunneling prevention)
             for (auto& ball : balls) {
                 if (ball.isPocketed || ball.isAnimatingPocket) continue;
                 
@@ -423,10 +423,51 @@ void Game::HandlePhysics(float dt) {
                     Vector2 delta = Vector2Subtract(ball.position, closest);
                     float dist = Vector2Length(delta);
                     
-                    if (dist < ball.radius && dist > 0.0f) {
-                        // Penetration resolution
-                        float overlap = ball.radius - dist;
-                        Vector2 normal = Vector2Scale(delta, 1.0f / dist);
+                    // Determine inward normal and overlap
+                    Vector2 normal = Vector2Zero();
+                    float overlap = 0.0f;
+                    bool collided = false;
+                    
+                    if (std::abs(cushion.p1.y - cushion.p2.y) < 1.0f) {
+                        // Horizontal cushion
+                        if (std::abs(cushion.p1.y - table.top) < 1.0f) {
+                            // Top cushion: inward is DOWN (+Y)
+                            normal = { 0.0f, 1.0f };
+                            overlap = ball.radius - (ball.position.y - table.top);
+                        } else {
+                            // Bottom cushion: inward is UP (-Y)
+                            normal = { 0.0f, -1.0f };
+                            overlap = ball.radius - (table.bottom - ball.position.y);
+                        }
+                        
+                        // Check if ball is horizontally within the cushion segment ends
+                        float minX = std::min(cushion.p1.x, cushion.p2.x);
+                        float maxX = std::max(cushion.p1.x, cushion.p2.x);
+                        if (ball.position.x >= minX - ball.radius && ball.position.x <= maxX + ball.radius) {
+                            collided = (overlap > 0.0f);
+                        }
+                    } else {
+                        // Vertical cushion
+                        if (std::abs(cushion.p1.x - table.left) < 1.0f) {
+                            // Left cushion: inward is RIGHT (+X)
+                            normal = { 1.0f, 0.0f };
+                            overlap = ball.radius - (ball.position.x - table.left);
+                        } else {
+                            // Right cushion: inward is LEFT (-X)
+                            normal = { -1.0f, 0.0f };
+                            overlap = ball.radius - (table.right - ball.position.x);
+                        }
+                        
+                        // Check if ball is vertically within the cushion segment ends
+                        float minY = std::min(cushion.p1.y, cushion.p2.y);
+                        float maxY = std::max(cushion.p1.y, cushion.p2.y);
+                        if (ball.position.y >= minY - ball.radius && ball.position.y <= maxY + ball.radius) {
+                            collided = (overlap > 0.0f);
+                        }
+                    }
+                    
+                    if (collided) {
+                        // Push ball back inside the table playing area
                         ball.position = Vector2Add(ball.position, Vector2Scale(normal, overlap));
                         
                         // Bounce response
@@ -434,7 +475,7 @@ void Game::HandlePhysics(float dt) {
                         if (vn < 0.0f) {
                             ball.velocity = Vector2Subtract(ball.velocity, Vector2Scale(normal, (1.0f + cushionElasticity) * vn));
                             
-                            // Play bounce audio (only on first iteration to avoid duplicates)
+                            // Play thud audio (only on first iteration to avoid duplicate clips)
                             if (iter == 0 && audioInitialized && Vector2Length(ball.velocity) > 15.0f) {
                                 float vol = std::min(1.0f, Vector2Length(ball.velocity) / 450.0f);
                                 SetSoundVolume(thudSound, vol);
@@ -482,6 +523,34 @@ void Game::HandlePhysics(float dt) {
                         }
                     }
                 }
+            }
+        }
+        
+        // 3.3 Strict Table rail boundary clamping as a final safety check (prevents any possibility of balls escaping the table window)
+        for (auto& ball : balls) {
+            if (ball.isPocketed || ball.isAnimatingPocket) continue;
+            
+            float r = ball.radius;
+            // Wood rail boundaries (felt boundaries plus rails)
+            float limitLeft = table.left - 20.0f;
+            float limitRight = table.right + 20.0f;
+            float limitTop = table.top - 20.0f;
+            float limitBottom = table.bottom + 20.0f;
+            
+            if (ball.position.x < limitLeft + r) {
+                ball.position.x = limitLeft + r;
+                if (ball.velocity.x < 0.0f) ball.velocity.x = -ball.velocity.x * 0.5f;
+            } else if (ball.position.x > limitRight - r) {
+                ball.position.x = limitRight - r;
+                if (ball.velocity.x > 0.0f) ball.velocity.x = -ball.velocity.x * 0.5f;
+            }
+            
+            if (ball.position.y < limitTop + r) {
+                ball.position.y = limitTop + r;
+                if (ball.velocity.y < 0.0f) ball.velocity.y = -ball.velocity.y * 0.5f;
+            } else if (ball.position.y > limitBottom - r) {
+                ball.position.y = limitBottom - r;
+                if (ball.velocity.y > 0.0f) ball.velocity.y = -ball.velocity.y * 0.5f;
             }
         }
         
