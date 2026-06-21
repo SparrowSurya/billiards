@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <string>
 
 static Sound GenerateHitSound() {
     Wave wave = { 0 };
@@ -75,7 +76,7 @@ static Sound GeneratePocketSound() {
 Game::Game()
     : table(540.0f, 390.0f, 900.0f, 450.0f, 26.0f),
       cue(70.0f),
-      state(STATE_PLAYING),
+      state(STATE_MAIN_MENU),
       mode(MODE_8BALL),
       shots(0),
       fouls(0),
@@ -105,7 +106,8 @@ Game::~Game() {
 void Game::Init() {
     InitAudio();
     Load3DAssets();
-    ResetGame();
+    ResetGame(MODE_8BALL);
+    state = STATE_MAIN_MENU;
 }
 
 void Game::InitAudio() {
@@ -130,9 +132,9 @@ void Game::Load3DAssets() {
     // 1. Load a unit sphere mesh (radius 1.0f). We scale it during drawing to match the actual ball radius.
     ballModel = LoadModelFromMesh(GenMeshSphere(1.0f, 32, 32));
     
-    // Load font from local resources asset for high-quality ball numbers
-    Font ballFont = LoadFontEx("resources/LiberationSans-Bold.ttf", 64, NULL, 0);
-    bool useDefaultFallback = (ballFont.texture.id == 0);
+    // Load font from local resources asset for high-quality ball numbers and UI
+    mainFont = LoadFontEx("resources/LiberationSans-Bold.ttf", 64, NULL, 0);
+    bool useDefaultFallback = (mainFont.texture.id == 0);
     
     // 2. Generate procedurally textured images for all 23 balls and load them as Texture2D maps
     for (int i = 0; i < 23; ++i) {
@@ -193,7 +195,7 @@ void Game::Load3DAssets() {
             char numStr[4];
             sprintf(numStr, "%d", i);
             
-            Font fontToUse = useDefaultFallback ? GetFontDefault() : ballFont;
+            Font fontToUse = useDefaultFallback ? GetFontDefault() : mainFont;
             float fontSpacing = useDefaultFallback ? 1.0f : 0.0f;
             float fontSize = 44.0f;
             
@@ -231,10 +233,7 @@ void Game::Load3DAssets() {
         SetTextureWrap(ballTextures[i], TEXTURE_WRAP_REPEAT);
         UnloadImage(img);
     }
-    
-    if (!useDefaultFallback) {
-        UnloadFont(ballFont);
-    }
+
     
     // 3. Generate soft radial shadow texture
     Image shadowImg = GenImageColor(64, 64, BLANK);
@@ -263,6 +262,9 @@ void Game::Unload3DAssets() {
         UnloadTexture(shadowTex);
         for (int i = 0; i < 23; ++i) {
             UnloadTexture(ballTextures[i]);
+        }
+        if (mainFont.texture.id != 0) {
+            UnloadFont(mainFont);
         }
         modelsLoaded = false;
     }
@@ -333,7 +335,8 @@ void Game::SetupRack() {
     }
 }
 
-void Game::ResetGame() {
+void Game::ResetGame(GameMode selectedMode) {
+    mode = selectedMode;
     state = (mode == MODE_SNOOKER) ? STATE_FOUL_PLACEMENT : STATE_PLAYING;
     shots = 0;
     fouls = 0;
@@ -741,7 +744,7 @@ void Game::CheckTurnEnding() {
                     else if (snookerTarget == TARGET_PINK_SEQ) snookerTarget = TARGET_BLACK_SEQ;
                     else if (snookerTarget == TARGET_BLACK_SEQ) {
                         // Game Over: Clear all balls!
-                        state = STATE_GAMEOVER;
+                        state = STATE_GAME_END;
                         isVictory = true;
                         gameOverMessage = "VICTORY: Snooker Table Cleared!";
                     }
@@ -754,7 +757,7 @@ void Game::CheckTurnEnding() {
                 }
                 
                 static char popupBuf[128];
-                if (state == STATE_GAMEOVER) {
+                if (state == STATE_GAME_END) {
                     sprintf(popupBuf, "Final Color Sunk! +%d pts", pointsEarned);
                 } else {
                     if (comboStreak > 2) {
@@ -803,18 +806,18 @@ void Game::CheckTurnEnding() {
         if (eightBallPocketed) {
             if (activeObjects > 0) {
                 // Lost: sunk 8-ball early
-                state = STATE_GAMEOVER;
+                state = STATE_GAME_END;
                 isVictory = false;
                 gameOverMessage = "DEFEAT: 8-Ball pocketed too early!";
             } else {
                 if (scratch) {
                     // Pocketed 8-ball but scratched: also a loss in standard pool rules
-                    state = STATE_GAMEOVER;
+                    state = STATE_GAME_END;
                     isVictory = false;
                     gameOverMessage = "DEFEAT: Pocketed 8-ball, but scratched!";
                 } else {
                     // Win: 8-ball sunk last
-                    state = STATE_GAMEOVER;
+                    state = STATE_GAME_END;
                     isVictory = true;
                     gameOverMessage = "VICTORY: Table Cleared!";
                 }
@@ -880,34 +883,72 @@ void Game::Update(float dt) {
         popupTimer -= dt;
     }
     
-    // Check Header Button clicks
     Vector2 mouse = GetScaledMousePosition();
-    Rectangle toggleBtn = { 800, 28, 120, 40 };
-    Rectangle restartBtn = { 940, 28, 110, 40 };
+    
+    if (state == STATE_MAIN_MENU) {
+        Rectangle poolCard = { 180, 260, 320, 280 };
+        Rectangle snookerCard = { 580, 260, 320, 280 };
+        
+        if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
+            if (CheckCollisionPointRec(mouse, poolCard)) {
+                if (audioInitialized) PlaySound(pocketSound);
+                ResetGame(MODE_8BALL);
+                return;
+            }
+            if (CheckCollisionPointRec(mouse, snookerCard)) {
+                if (audioInitialized) PlaySound(pocketSound);
+                ResetGame(MODE_SNOOKER);
+                return;
+            }
+        }
+        return;
+    }
+    
+    if (state == STATE_GAME_END) {
+        Rectangle playAgainBtn = { 360, 450, 160, 45 };
+        Rectangle mainMenuBtn = { 560, 450, 160, 45 };
+        
+        if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
+            if (CheckCollisionPointRec(mouse, playAgainBtn)) {
+                if (audioInitialized) PlaySound(pocketSound);
+                ResetGame(mode);
+                return;
+            }
+            if (CheckCollisionPointRec(mouse, mainMenuBtn)) {
+                if (audioInitialized) PlaySound(thudSound);
+                state = STATE_MAIN_MENU;
+                return;
+            }
+        }
+        
+        if (IsKeyPressed(KEY_SPACE)) {
+            if (audioInitialized) PlaySound(pocketSound);
+            ResetGame(mode);
+            return;
+        }
+        if (IsKeyPressed(KEY_ESCAPE)) {
+            if (audioInitialized) PlaySound(thudSound);
+            state = STATE_MAIN_MENU;
+            return;
+        }
+        return;
+    }
+    
+    // Gameplay (STATE_PLAYING or STATE_FOUL_PLACEMENT)
+    Rectangle restartBtn = { 800, 28, 120, 40 };
+    Rectangle quitBtn = { 940, 28, 110, 40 };
     
     if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
         if (CheckCollisionPointRec(mouse, restartBtn)) {
-            ResetGame();
+            if (audioInitialized) PlaySound(pocketSound);
+            ResetGame(mode);
             return;
         }
-        if (CheckCollisionPointRec(mouse, toggleBtn)) {
-            if (mode == MODE_8BALL) {
-                mode = MODE_SNOOKER;
-            } else if (mode == MODE_SNOOKER) {
-                mode = MODE_PRACTICE;
-            } else {
-                mode = MODE_8BALL;
-            }
-            ResetGame();
+        if (CheckCollisionPointRec(mouse, quitBtn)) {
+            if (audioInitialized) PlaySound(thudSound);
+            state = STATE_MAIN_MENU;
             return;
         }
-    }
-    
-    if (state == STATE_GAMEOVER) {
-        if (IsKeyPressed(KEY_SPACE)) {
-            ResetGame();
-        }
-        return;
     }
     
     // Determine if any balls are in motion
@@ -993,7 +1034,7 @@ void Game::Update(float dt) {
     }
 }
 
-void Game::Draw() const {
+void Game::DrawGameplay() const {
     // 1. Draw 2D felt, cushions, and rails
     ClearBackground(Color{ 10, 15, 22, 255 });
     table.Draw(mode == MODE_SNOOKER);
@@ -1191,16 +1232,16 @@ void Game::Draw() const {
         
         if (screenRadius > 2.0f && centerScreen.x >= 0 && centerScreen.x <= 1080 && centerScreen.y >= 0 && centerScreen.y <= 720) {
             // A. Soft spherical shading vignette (simulates 3D Lambertian diffuse lighting)
-            // Fades from transparent in the center to dark grey/black at the edges
             DrawCircleGradient((int)centerScreen.x, (int)centerScreen.y, screenRadius * 1.02f, Color{ 0, 0, 0, 0 }, Color{ 0, 0, 0, 85 });
             
-            // B. High-gloss specular highlight spot (simulates smooth overhead lighting reflection)
-            // Offset top-left, fades from bright white at the center to transparent
+            // B. High-gloss specular highlight spot
             Vector2 highlightPos = { centerScreen.x - screenRadius * 0.32f, centerScreen.y - screenRadius * 0.32f };
             DrawCircleGradient((int)highlightPos.x, (int)highlightPos.y, screenRadius * 0.28f, Color{ 255, 255, 255, 180 }, Color{ 255, 255, 255, 0 });
             DrawCircleGradient((int)highlightPos.x, (int)highlightPos.y, screenRadius * 0.12f, Color{ 255, 255, 255, 245 }, Color{ 255, 255, 255, 0 });
         }
     }
+    
+    // Draw 2D Overlay HUD (Scoreboard and panels)
     DrawRectangle(0, 0, 1080, 100, Color{ 14, 22, 34, 230 });
     DrawLine(0, 100, 1080, 100, Color{ 36, 60, 96, 255 });
     
@@ -1229,21 +1270,18 @@ void Game::Draw() const {
         };
         
         int remainingReds = countRemainingReds();
-        // Draw 15 Red ball indicators
         for (int i = 0; i < 15; ++i) {
             float ballX = trayStartX + i * 14.0f;
             Color col = (i < remainingReds) ? Color{ 210, 35, 40, 255 } : Color{ 30, 42, 54, 255 };
             DrawCircle(ballX, trayY, 5.0f, col);
         }
         
-        // Draw 6 Color ball indicators
         float colorStartX = trayStartX + 15 * 14.0f + 10.0f;
         int colorNums[] = { 17, 18, 19, 20, 21, 22 };
         for (int i = 0; i < 6; ++i) {
             float ballX = colorStartX + i * 14.0f;
             int num = colorNums[i];
             
-            // Check if this color ball is pocketed
             bool pocketed = true;
             Color ballCol = WHITE;
             for (const auto& b : balls) {
@@ -1261,8 +1299,6 @@ void Game::Draw() const {
         DrawText("Remaining Balls:", trayStartX, trayY - 14.0f, 9, Color{ 100, 120, 145, 255 });
         for (int i = 1; i <= 15; ++i) {
             float ballX = trayStartX + (i - 1) * 16.0f;
-            
-            // Find if ball is pocketed
             bool pocketed = true;
             Color col = WHITE;
             for (const auto& b : balls) {
@@ -1277,52 +1313,46 @@ void Game::Draw() const {
                 DrawCircle(ballX, trayY, 5.0f, Color{ 30, 42, 54, 255 });
             } else {
                 DrawCircle(ballX, trayY, 5.0f, col);
-                if (i > 8) { // Stripe inner white core
+                if (i > 8) {
                     DrawCircle(ballX, trayY, 1.8f, WHITE);
                 }
             }
         }
     }
     
-    // Scoreboard stats (Center of HUD)
+    // Stats Columns
     int statsCol1 = 390;
     int statsCol2 = 470;
     int statsCol3 = 550;
     int statsCol4 = 630;
     int statsCol5 = 710;
     
-    // 1. SHOTS
     DrawText("SHOTS", statsCol1, 22, 10, Color{ 100, 120, 145, 255 });
     char shotStr[10];
     sprintf(shotStr, "%02d", shots);
     DrawText(shotStr, statsCol1, 36, 26, Color{ 230, 240, 255, 255 });
     
-    // 2. FOULS
     DrawText("FOULS", statsCol2, 22, 10, Color{ 100, 120, 145, 255 });
     char foulStr[10];
     sprintf(foulStr, "%02d", fouls);
     DrawText(foulStr, statsCol2, 36, 26, (fouls > 0) ? Color{ 230, 100, 100, 255 } : Color{ 230, 240, 255, 255 });
     
     if (mode == MODE_SNOOKER) {
-        // 3. SCORE
         DrawText("SCORE", statsCol3, 22, 10, Color{ 100, 120, 145, 255 });
         char scoreStr[16];
         sprintf(scoreStr, "%d", score);
         DrawText(scoreStr, statsCol3, 36, 26, Color{ 110, 210, 130, 255 });
         
-        // 4. STREAK
         DrawText("STREAK", statsCol4, 22, 10, Color{ 100, 120, 145, 255 });
         char streakStr[10];
         sprintf(streakStr, "x%d", comboStreak);
         DrawText(streakStr, statsCol4, 36, 26, (comboStreak > 1) ? Color{ 235, 195, 30, 255 } : Color{ 230, 240, 255, 255 });
         
-        // 5. BEST
         DrawText("BEST", statsCol5, 22, 10, Color{ 100, 120, 145, 255 });
         char bestStr[16];
         sprintf(bestStr, "%d", highScore);
         DrawText(bestStr, statsCol5, 36, 26, Color{ 160, 185, 215, 255 });
     } else {
-        // 3. SUNK (for 8-Ball and Sandbox)
         DrawText("SUNK", statsCol3, 22, 10, Color{ 100, 120, 145, 255 });
         char sunkStr[10];
         sprintf(sunkStr, "%02d/15", pocketedCount);
@@ -1331,50 +1361,40 @@ void Game::Draw() const {
     
     // Draw Buttons
     Vector2 mouse = GetScaledMousePosition();
-    Rectangle toggleBtn = { 800, 28, 120, 40 };
-    Rectangle restartBtn = { 940, 28, 110, 40 };
+    Rectangle restartBtn = { 800, 28, 120, 40 };
+    Rectangle quitBtn = { 940, 28, 110, 40 };
     
-    bool hoverToggle = CheckCollisionPointRec(mouse, toggleBtn);
     bool hoverRestart = CheckCollisionPointRec(mouse, restartBtn);
-    
-    DrawRectangleRounded(toggleBtn, 0.22f, 4, hoverToggle ? Color{ 36, 60, 96, 255 } : Color{ 22, 36, 56, 255 });
-    DrawRectangleRoundedLines(toggleBtn, 0.22f, 4, Color{ 48, 80, 128, 255 });
-    
-    const char* toggleBtnLabel = "SANDBOX";
-    if (mode == MODE_8BALL) toggleBtnLabel = "8-BALL MODE";
-    else if (mode == MODE_SNOOKER) toggleBtnLabel = "SNOOKER MODE";
-    int labelW = MeasureText(toggleBtnLabel, 11);
-    DrawText(toggleBtnLabel, toggleBtn.x + (toggleBtn.width - labelW) / 2, 42, 11, Color{ 210, 230, 255, 255 });
+    bool hoverQuit = CheckCollisionPointRec(mouse, quitBtn);
     
     DrawRectangleRounded(restartBtn, 0.22f, 4, hoverRestart ? Color{ 36, 60, 96, 255 } : Color{ 22, 36, 56, 255 });
     DrawRectangleRoundedLines(restartBtn, 0.22f, 4, Color{ 48, 80, 128, 255 });
-    DrawText("RESET TABLE", 955, 42, 11, Color{ 210, 230, 255, 255 });
+    int labelW = MeasureText("RESTART", 11);
+    DrawText("RESTART", restartBtn.x + (restartBtn.width - labelW) / 2, 42, 11, Color{ 210, 230, 255, 255 });
     
-    // 6. Draw Power Indicator Bar (Bottom Left)
+    DrawRectangleRounded(quitBtn, 0.22f, 4, hoverQuit ? Color{ 36, 60, 96, 255 } : Color{ 22, 36, 56, 255 });
+    DrawRectangleRoundedLines(quitBtn, 0.22f, 4, Color{ 48, 80, 128, 255 });
+    int labelW2 = MeasureText("QUIT TO MENU", 11);
+    DrawText("QUIT TO MENU", quitBtn.x + (quitBtn.width - labelW2) / 2, 42, 11, Color{ 210, 230, 255, 255 });
+    
+    // Power indicator
     if (state == STATE_PLAYING && cue.isAiming) {
         float powerVal = cue.pullDistance / cue.maxPullDistance;
         float barWidth = 280.0f;
         float fillWidth = powerVal * barWidth;
-        
         float barX = table.left;
         float barY = table.bottom + 26.0f;
-        
         DrawText("POWER", barX, barY - 14.0f, 9, Color{ 100, 120, 145, 255 });
-        
-        // Container
         DrawRectangle(barX, barY, barWidth, 10, Color{ 22, 32, 48, 255 });
         DrawRectangleLines(barX - 1, barY - 1, barWidth + 2, 12, Color{ 48, 80, 128, 255 });
-        
-        // Fill Gradient
-        Color startCol = Color{ 40, 180, 220, 255 }; // cyan
-        Color endCol = Color{ 230, 60, 60, 255 };    // red
-        
+        Color startCol = Color{ 40, 180, 220, 255 };
+        Color endCol = Color{ 230, 60, 60, 255 };
         if (fillWidth > 0.0f) {
             DrawRectangleGradientH(barX, barY, fillWidth, 10, startCol, endCol);
         }
     }
     
-    // 7. Target overlay / Placement Instructions overlay
+    // Placement / Target overlays
     if (state == STATE_FOUL_PLACEMENT) {
         const char* inst = "";
         if (mode == MODE_SNOOKER) {
@@ -1390,7 +1410,7 @@ void Game::Draw() const {
         DrawText(inst, 540 - w / 2, table.bottom + 28, 12, Color{ 235, 195, 30, 255 });
     } else if (mode == MODE_SNOOKER && state == STATE_PLAYING && !wasMoving) {
         const char* targetStr = "Target: RED";
-        Color targetColor = Color{ 210, 35, 40, 255 }; // red
+        Color targetColor = Color{ 210, 35, 40, 255 };
         switch (snookerTarget) {
             case TARGET_RED:
                 targetStr = "Target: RED (1 pt)";
@@ -1422,7 +1442,7 @@ void Game::Draw() const {
                 break;
             case TARGET_BLACK_SEQ:
                 targetStr = "Target: BLACK (7 pts)";
-                targetColor = Color{ 160, 160, 160, 255 }; // light grey for readability
+                targetColor = Color{ 160, 160, 160, 255 };
                 break;
         }
         int w = MeasureText(targetStr, 12);
@@ -1431,42 +1451,275 @@ void Game::Draw() const {
         DrawText(targetStr, 540 - w / 2, table.bottom + 28, 12, targetColor);
     }
     
-    // 8. Popup message overlays
+    // Popup message overlays
     if (popupTimer > 0.0f && popupMessage != nullptr) {
         float alpha = std::min(1.0f, popupTimer / 0.5f);
         int w = MeasureText(popupMessage, 12);
-        
         Color bg = Color{ 14, 22, 34, (unsigned char)(220 * alpha) };
         Color txt = Color{ 230, 240, 255, (unsigned char)(255 * alpha) };
-        
         DrawRectangleRounded(Rectangle{ 540.0f - w / 2.0f - 15.0f, 650.0f, w + 30.0f, 28.0f }, 0.25f, 4, bg);
         DrawRectangleRoundedLines(Rectangle{ 540.0f - w / 2.0f - 15.0f, 650.0f, w + 30.0f, 28.0f }, 0.25f, 4, Color{ 48, 80, 128, (unsigned char)(150 * alpha) });
-        
         DrawText(popupMessage, 540 - w / 2, 658, 12, txt);
     }
-    
-    // 9. Game Over Screen Overlay
-    if (state == STATE_GAMEOVER) {
-        // translucent dark overlay
-        DrawRectangle(0, 0, 1080, 720, Color{ 6, 12, 22, 200 });
-        
-        Color textCol = isVictory ? Color{ 110, 210, 130, 255 } : Color{ 230, 80, 80, 255 };
-        
-        int w1 = MeasureText(gameOverMessage, 28);
-        DrawText(gameOverMessage, 540 - w1 / 2, 310, 28, textCol);
-        
-        char statsSummary[128];
-        if (mode == MODE_SNOOKER) {
-            sprintf(statsSummary, "Score: %d  |  Shots: %d  |  Fouls: %d", score, shots, fouls);
-        } else {
-            sprintf(statsSummary, "Shots: %d  |  Fouls: %d", shots, fouls);
+}
+
+static void DrawTextWrapped(Font font, const char* text, Rectangle rec, float fontSize, float spacing, Color color) {
+    std::string textStr = text;
+    std::vector<std::string> words;
+    size_t start = 0;
+    while (true) {
+        size_t space = textStr.find(' ', start);
+        if (space == std::string::npos) {
+            words.push_back(textStr.substr(start));
+            break;
         }
-        int w2 = MeasureText(statsSummary, 16);
-        DrawText(statsSummary, 540 - w2 / 2, 360, 16, Color{ 160, 185, 215, 255 });
+        words.push_back(textStr.substr(start, space - start));
+        start = space + 1;
+    }
+    
+    std::string currentLine = "";
+    float yOffset = 0.0f;
+    for (const auto& word : words) {
+        std::string testLine = currentLine.empty() ? word : (currentLine + " " + word);
+        Vector2 testSize = MeasureTextEx(font, testLine.c_str(), fontSize, spacing);
+        if (testSize.x > rec.width && !currentLine.empty()) {
+            DrawTextEx(font, currentLine.c_str(), Vector2{ rec.x, rec.y + yOffset }, fontSize, spacing, color);
+            yOffset += fontSize + 4.0f;
+            currentLine = word;
+        } else {
+            currentLine = testLine;
+        }
+    }
+    if (!currentLine.empty()) {
+        DrawTextEx(font, currentLine.c_str(), Vector2{ rec.x, rec.y + yOffset }, fontSize, spacing, color);
+    }
+}
+
+void Game::DrawMainMenu() const {
+    // 1. Draw 2D felt, cushions, and rails for the background
+    ClearBackground(Color{ 10, 15, 22, 255 });
+    table.Draw(false);
+    
+    // 2. Draw 3D balls in the background
+    BeginMode3D(camera);
+    for (size_t i = 0; i < balls.size(); ++i) {
+        if (balls[i].isPocketed) continue;
+        float currentRadius = balls[i].radius * balls[i].pocketingScale;
+        Vector3 pos3D = Vector3{ balls[i].position.x, currentRadius, balls[i].position.y };
         
-        const char* subInst = "Press SPACE to restart, or click RESET TABLE in header";
-        int w3 = MeasureText(subInst, 12);
-        DrawText(subInst, 540 - w3 / 2, 400, 12, Color{ 110, 130, 155, 255 });
+        // Shadow
+        Vector3 shadowPos = { balls[i].position.x, 0.05f, balls[i].position.y };
+        DrawBillboard(camera, shadowTex, shadowPos, currentRadius * 2.3f, WHITE);
+        
+        // textured sphere
+        ballModel.materials[0].maps[MATERIAL_MAP_ALBEDO].texture = ballTextures[balls[i].number];
+        Vector3 rotAxis;
+        float rotAngle;
+        QuaternionToAxisAngle(balls[i].orientation, &rotAxis, &rotAngle);
+        DrawModelEx(ballModel, pos3D, rotAxis, rotAngle * RAD2DEG, Vector3{ currentRadius, currentRadius, currentRadius }, WHITE);
+    }
+    EndMode3D();
+    
+    // 3. Volumetric shading & specular highlight overlays
+    for (size_t i = 0; i < balls.size(); ++i) {
+        const auto& ball = balls[i];
+        if (ball.isPocketed) continue;
+        float currentRadius = ball.radius * ball.pocketingScale;
+        Vector3 center3D = { ball.position.x, currentRadius, ball.position.y };
+        Vector3 edge3D = { ball.position.x, currentRadius + currentRadius, ball.position.y };
+        Vector2 centerScreen = GetWorldToScreen(center3D, camera);
+        Vector2 edgeScreen = GetWorldToScreen(edge3D, camera);
+        float screenRadius = Vector2Distance(centerScreen, edgeScreen);
+        
+        if (screenRadius > 2.0f && centerScreen.x >= 0 && centerScreen.x <= 1080 && centerScreen.y >= 0 && centerScreen.y <= 720) {
+            DrawCircleGradient((int)centerScreen.x, (int)centerScreen.y, screenRadius * 1.02f, Color{ 0, 0, 0, 0 }, Color{ 0, 0, 0, 85 });
+            Vector2 highlightPos = { centerScreen.x - screenRadius * 0.32f, centerScreen.y - screenRadius * 0.32f };
+            DrawCircleGradient((int)highlightPos.x, (int)highlightPos.y, screenRadius * 0.28f, Color{ 255, 255, 255, 180 }, Color{ 255, 255, 255, 0 });
+            DrawCircleGradient((int)highlightPos.x, (int)highlightPos.y, screenRadius * 0.12f, Color{ 255, 255, 255, 245 }, Color{ 255, 255, 255, 0 });
+        }
+    }
+    
+    // 4. Dark translucent overlay
+    DrawRectangle(0, 0, 1080, 720, Color{ 8, 14, 22, 195 });
+    
+    // Font configuration
+    Font fontToUse = (mainFont.texture.id == 0) ? GetFontDefault() : mainFont;
+    float spacing = (mainFont.texture.id == 0) ? 2.0f : 1.0f;
+    
+    // 5. Title
+    const char* titleText = "CHAMPIONSHIP BILLIARDS";
+    float titleFontSize = 54.0f;
+    Vector2 titleDim = MeasureTextEx(fontToUse, titleText, titleFontSize, spacing * 2.0f);
+    Vector2 titlePos = { 540.0f - titleDim.x * 0.5f, 100.0f };
+    DrawTextEx(fontToUse, titleText, Vector2{ titlePos.x + 3, titlePos.y + 3 }, titleFontSize, spacing * 2.0f, Color{ 2, 4, 8, 200 });
+    DrawTextEx(fontToUse, titleText, titlePos, titleFontSize, spacing * 2.0f, Color{ 230, 240, 255, 255 });
+    
+    const char* subtitleText = "Select Game Mode to Start";
+    float subtitleSize = 18.0f;
+    Vector2 subDim = MeasureTextEx(fontToUse, subtitleText, subtitleSize, spacing);
+    DrawTextEx(fontToUse, subtitleText, Vector2{ 540.0f - subDim.x * 0.5f, 165.0f }, subtitleSize, spacing, Color{ 120, 150, 185, 255 });
+    
+    // 6. Mode Cards
+    Vector2 mouse = GetScaledMousePosition();
+    Rectangle poolCard = { 180, 260, 320, 280 };
+    bool hoverPool = CheckCollisionPointRec(mouse, poolCard);
+    
+    Rectangle snookerCard = { 580, 260, 320, 280 };
+    bool hoverSnooker = CheckCollisionPointRec(mouse, snookerCard);
+    
+    // Pool Card drawing
+    Rectangle pCardDraw = poolCard;
+    if (hoverPool) {
+        pCardDraw.x -= 4;
+        pCardDraw.y -= 4;
+        pCardDraw.width += 8;
+        pCardDraw.height += 8;
+    }
+    DrawRectangleRounded(pCardDraw, 0.06f, 8, hoverPool ? Color{ 16, 28, 48, 240 } : Color{ 12, 18, 30, 220 });
+    Color poolBorderColor = hoverPool ? Color{ 40, 140, 235, 255 } : Color{ 24, 60, 100, 255 };
+    DrawRectangleRoundedLines(pCardDraw, 0.06f, 8, poolBorderColor);
+    
+    // Pool Logo Icon
+    Vector2 poolCenter = { pCardDraw.x + pCardDraw.width * 0.5f, pCardDraw.y + 75.0f };
+    DrawCircleSector(poolCenter, 36.0f, 0, 360, 32, Color{ 30, 70, 130, 255 });
+    DrawCircleSector(poolCenter, 32.0f, 0, 360, 32, Color{ 15, 15, 15, 255 });
+    DrawCircleSector(poolCenter, 14.0f, 0, 360, 32, WHITE);
+    DrawTextEx(fontToUse, "8", Vector2{ poolCenter.x - 5, poolCenter.y - 10 }, 18, 0, Color{ 15, 15, 15, 255 });
+    
+    float cardTitleSize = 22.0f;
+    Vector2 poolTitleDim = MeasureTextEx(fontToUse, "8-BALL POOL", cardTitleSize, spacing);
+    DrawTextEx(fontToUse, "8-BALL POOL", Vector2{ pCardDraw.x + (pCardDraw.width - poolTitleDim.x) * 0.5f, pCardDraw.y + 130.0f }, cardTitleSize, spacing, Color{ 230, 240, 255, 255 });
+    
+    const char* poolDesc = "Play standard 15-ball billiards. Master your angles, pocket all solids or stripes, and sink the black 8-ball to claim victory.";
+    DrawTextWrapped(fontToUse, poolDesc, Rectangle{ pCardDraw.x + 20, pCardDraw.y + 165, pCardDraw.width - 40, 100 }, 13.0f, spacing, Color{ 150, 175, 205, 255 });
+    
+    // Snooker Card drawing
+    Rectangle sCardDraw = snookerCard;
+    if (hoverSnooker) {
+        sCardDraw.x -= 4;
+        sCardDraw.y -= 4;
+        sCardDraw.width += 8;
+        sCardDraw.height += 8;
+    }
+    DrawRectangleRounded(sCardDraw, 0.06f, 8, hoverSnooker ? Color{ 14, 38, 28, 240 } : Color{ 10, 24, 18, 220 });
+    Color snookerBorderColor = hoverSnooker ? Color{ 45, 195, 120, 255 } : Color{ 22, 85, 52, 255 };
+    DrawRectangleRoundedLines(sCardDraw, 0.06f, 8, snookerBorderColor);
+    
+    // Snooker Logo Icon
+    Vector2 snCenter1 = { sCardDraw.x + sCardDraw.width * 0.5f - 12.0f, sCardDraw.y + 70.0f };
+    Vector2 snCenter2 = { sCardDraw.x + sCardDraw.width * 0.5f + 12.0f, sCardDraw.y + 70.0f };
+    Vector2 snCenter3 = { sCardDraw.x + sCardDraw.width * 0.5f, sCardDraw.y + 88.0f };
+    DrawCircleSector(snCenter1, 14.0f, 0, 360, 32, Color{ 210, 35, 40, 255 });
+    DrawCircleSector(snCenter2, 14.0f, 0, 360, 32, Color{ 235, 195, 30, 255 });
+    DrawCircleSector(snCenter3, 14.0f, 0, 360, 32, Color{ 15, 15, 15, 255 });
+    
+    Vector2 snookerTitleDim = MeasureTextEx(fontToUse, "SNOOKER MODE", cardTitleSize, spacing);
+    DrawTextEx(fontToUse, "SNOOKER MODE", Vector2{ sCardDraw.x + (sCardDraw.width - snookerTitleDim.x) * 0.5f, sCardDraw.y + 130.0f }, cardTitleSize, spacing, Color{ 230, 240, 255, 255 });
+    
+    const char* snookerDesc = "Play official 22-ball Snooker rules. Alternate pocketing red and high-value colored balls to score points and build massive streaks.";
+    DrawTextWrapped(fontToUse, snookerDesc, Rectangle{ sCardDraw.x + 20, sCardDraw.y + 165, sCardDraw.width - 40, 100 }, 13.0f, spacing, Color{ 150, 175, 205, 255 });
+    
+    // Footer
+    const char* footerText = "F5: Toggle Fullscreen  |  Mouse: Aim / Adjust Power  |  Left-Click: Shoot";
+    Vector2 footDim = MeasureTextEx(fontToUse, footerText, 13.0f, spacing);
+    DrawTextEx(fontToUse, footerText, Vector2{ 540.0f - footDim.x * 0.5f, 600.0f }, 13.0f, spacing, Color{ 100, 125, 155, 255 });
+}
+
+void Game::DrawGameEndScreen() const {
+    DrawGameplay();
+    
+    DrawRectangle(0, 0, 1080, 720, Color{ 8, 14, 22, 225 });
+    
+    Rectangle panel = { 290, 120, 500, 450 };
+    DrawRectangleRounded(panel, 0.05f, 8, Color{ 14, 22, 34, 250 });
+    Color panelBorder = isVictory ? Color{ 46, 204, 113, 255 } : Color{ 231, 76, 60, 255 };
+    DrawRectangleRoundedLines(panel, 0.05f, 8, panelBorder);
+    
+    Font fontToUse = (mainFont.texture.id == 0) ? GetFontDefault() : mainFont;
+    float spacing = (mainFont.texture.id == 0) ? 2.0f : 1.0f;
+    
+    const char* headerText = isVictory ? "VICTORY" : "GAME OVER";
+    Color headerColor = isVictory ? Color{ 46, 204, 113, 255 } : Color{ 231, 76, 60, 255 };
+    float headerSize = 44.0f;
+    Vector2 headDim = MeasureTextEx(fontToUse, headerText, headerSize, spacing * 2.0f);
+    DrawTextEx(fontToUse, headerText, Vector2{ 540.0f - headDim.x * 0.5f, 150.0f }, headerSize, spacing * 2.0f, headerColor);
+    
+    float msgSize = 15.0f;
+    Vector2 msgDim = MeasureTextEx(fontToUse, gameOverMessage, msgSize, spacing);
+    DrawTextEx(fontToUse, gameOverMessage, Vector2{ 540.0f - msgDim.x * 0.5f, 210.0f }, msgSize, spacing, Color{ 170, 195, 225, 255 });
+    
+    DrawLine(panel.x + 30, 240, panel.x + panel.width - 30, 240, Color{ 36, 60, 96, 255 });
+    
+    int labelX = panel.x + 50;
+    int valueX = panel.x + panel.width - 170;
+    
+    // Stat 1: Mode
+    const char* modeVal = (mode == MODE_SNOOKER) ? "Official Snooker" : ((mode == MODE_8BALL) ? "8-Ball Pool" : "Sandbox");
+    DrawTextEx(fontToUse, "Game Mode:", Vector2{ (float)labelX, 260.0f }, 15.0f, spacing, Color{ 120, 145, 175, 255 });
+    DrawTextEx(fontToUse, modeVal, Vector2{ (float)valueX, 260.0f }, 15.0f, spacing, Color{ 230, 240, 255, 255 });
+    
+    // Stat 2: Total Shots
+    char shotsVal[16];
+    sprintf(shotsVal, "%d", shots);
+    DrawTextEx(fontToUse, "Total Shots:", Vector2{ (float)labelX, 295.0f }, 15.0f, spacing, Color{ 120, 145, 175, 255 });
+    DrawTextEx(fontToUse, shotsVal, Vector2{ (float)valueX, 295.0f }, 15.0f, spacing, Color{ 230, 240, 255, 255 });
+    
+    // Stat 3: Fouls
+    char foulsVal[16];
+    sprintf(foulsVal, "%d", fouls);
+    DrawTextEx(fontToUse, "Fouls Committed:", Vector2{ (float)labelX, 330.0f }, 15.0f, spacing, Color{ 120, 145, 175, 255 });
+    DrawTextEx(fontToUse, foulsVal, Vector2{ (float)valueX, 330.0f }, 15.0f, spacing, (fouls > 0) ? Color{ 230, 100, 100, 255 } : Color{ 230, 240, 255, 255 });
+    
+    if (mode == MODE_SNOOKER) {
+        // Stat 4: Final Score
+        char scoreVal[16];
+        sprintf(scoreVal, "%d", score);
+        DrawTextEx(fontToUse, "Final Score:", Vector2{ (float)labelX, 365.0f }, 15.0f, spacing, Color{ 120, 145, 175, 255 });
+        DrawTextEx(fontToUse, scoreVal, Vector2{ (float)valueX, 365.0f }, 15.0f, spacing, Color{ 110, 210, 130, 255 });
+        
+        // Stat 5: Best Streak
+        char streakVal[16];
+        sprintf(streakVal, "x%d", comboStreak);
+        DrawTextEx(fontToUse, "Combo Streak:", Vector2{ (float)labelX, 400.0f }, 15.0f, spacing, Color{ 120, 145, 175, 255 });
+        DrawTextEx(fontToUse, streakVal, Vector2{ (float)valueX, 400.0f }, 15.0f, spacing, Color{ 235, 195, 30, 255 });
+    } else {
+        // Stat 4: Sunk Balls
+        char sunkVal[16];
+        sprintf(sunkVal, "%d / 15", pocketedCount);
+        DrawTextEx(fontToUse, "Balls Pocketed:", Vector2{ (float)labelX, 365.0f }, 15.0f, spacing, Color{ 120, 145, 175, 255 });
+        DrawTextEx(fontToUse, sunkVal, Vector2{ (float)valueX, 365.0f }, 15.0f, spacing, Color{ 110, 210, 130, 255 });
+    }
+    
+    DrawLine(panel.x + 30, 430, panel.x + panel.width - 30, 430, Color{ 36, 60, 96, 255 });
+    
+    // Action Buttons
+    Vector2 mouse = GetScaledMousePosition();
+    Rectangle playAgainBtn = { 360, 450, 160, 45 };
+    Rectangle mainMenuBtn = { 560, 450, 160, 45 };
+    
+    bool hoverAgain = CheckCollisionPointRec(mouse, playAgainBtn);
+    bool hoverMenu = CheckCollisionPointRec(mouse, mainMenuBtn);
+    
+    // Draw Play Again
+    DrawRectangleRounded(playAgainBtn, 0.22f, 4, hoverAgain ? Color{ 46, 204, 113, 200 } : Color{ 30, 70, 130, 255 });
+    DrawRectangleRoundedLines(playAgainBtn, 0.22f, 4, hoverAgain ? Color{ 46, 204, 113, 255 } : Color{ 48, 80, 128, 255 });
+    Vector2 playTextDim = MeasureTextEx(fontToUse, "PLAY AGAIN", 13.0f, spacing);
+    DrawTextEx(fontToUse, "PLAY AGAIN", Vector2{ playAgainBtn.x + (playAgainBtn.width - playTextDim.x) * 0.5f, playAgainBtn.y + (playAgainBtn.height - playTextDim.y) * 0.5f }, 13.0f, spacing, WHITE);
+    
+    // Draw Main Menu
+    DrawRectangleRounded(mainMenuBtn, 0.22f, 4, hoverMenu ? Color{ 36, 60, 96, 255 } : Color{ 22, 36, 56, 255 });
+    DrawRectangleRoundedLines(mainMenuBtn, 0.22f, 4, Color{ 48, 80, 128, 255 });
+    Vector2 menuTextDim = MeasureTextEx(fontToUse, "MAIN MENU", 13.0f, spacing);
+    DrawTextEx(fontToUse, "MAIN MENU", Vector2{ mainMenuBtn.x + (mainMenuBtn.width - menuTextDim.x) * 0.5f, mainMenuBtn.y + (mainMenuBtn.height - menuTextDim.y) * 0.5f }, 13.0f, spacing, Color{ 210, 230, 255, 255 });
+}
+
+void Game::Draw() const {
+    if (state == STATE_MAIN_MENU) {
+        DrawMainMenu();
+    } else if (state == STATE_GAME_END) {
+        DrawGameEndScreen();
+    } else {
+        DrawGameplay();
     }
 }
 

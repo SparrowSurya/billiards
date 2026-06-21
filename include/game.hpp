@@ -6,9 +6,10 @@
 #include "cue.hpp"
 
 enum GameState {
+    STATE_MAIN_MENU,
     STATE_PLAYING,
     STATE_FOUL_PLACEMENT,
-    STATE_GAMEOVER
+    STATE_GAME_END
 };
 
 enum GameMode {
@@ -66,15 +67,19 @@ public:
     Texture2D ballTextures[23];
     Texture2D shadowTex;
     Model ballModel;
+    Font mainFont;
     bool modelsLoaded;
     
     Game();
     ~Game();
     
     void Init();
-    void ResetGame();
+    void ResetGame(GameMode selectedMode);
     void Update(float dt);
     void Draw() const;
+    void DrawMainMenu() const;
+    void DrawGameplay() const;
+    void DrawGameEndScreen() const;
     
     // Snooker Helpers
     Vector2 GetSnookerSpot(int ballNumber) const;
